@@ -13,7 +13,6 @@ High-performance, CLI-based, offline file converter, compressor, and ASCII rende
 - [ASCII Art Options](#ascii-art-options)
 - [Checksum Algorithms](#checksum-algorithms)
 - [Building from Source](#building-from-source)
-- [Dependencies](#dependencies)
 - [License](#license)
 
 ## Features
@@ -21,7 +20,6 @@ High-performance, CLI-based, offline file converter, compressor, and ASCII rende
 - **Batch processing** with parallel execution and progress reporting
 - **Zero-configuration** single binary with sensible defaults
 - **Offline operation** - no telemetry, no network calls
-- **Memory safe** - written in Rust with FFmpeg integration
 - **Cross-platform** - Windows, macOS, Linux
 - **Terminal UI** - interactive mode for visual workflows
 - **Extensive format support** - 50+ input/output formats
@@ -30,38 +28,9 @@ High-performance, CLI-based, offline file converter, compressor, and ASCII rende
 
 ### Pre-built Binaries
 
-Download the latest release from the [releases page](https://github.com/ruconvert/ruconvert/releases).
+Check the [releases page](https://github.com/ruconvert/ruconvert/releases) for more info.
 
-#### Windows
-```powershell
-# Using Scoop
-scoop install ruconvert
-
-# Using Chocolatey
-choco install ruconvert
-
-# Manual: download ruconvert.exe and add to PATH
-```
-
-#### macOS
-```bash
-# Using Homebrew
-brew install ruconvert
-
-# Manual: download and move to /usr/local/bin
-```
-
-#### Linux
-```bash
-# Using Cargo (recommended)
-cargo install ruconvert
-
-# Manual: download binary, make executable, add to PATH
-chmod +x ruconvert
-sudo mv ruconvert /usr/local/bin/
-```
-
-### Install from Source
+### Build from Source
 
 ```bash
 git clone https://github.com/ruconvert/ruconvert.git
@@ -92,6 +61,9 @@ ruconvert checksum file.txt -a sha256
 
 # Launch interactive TUI
 ruconvert tui
+
+# Alternative launch interactive TUI
+ruconvert
 ```
 
 ## Commands
@@ -450,47 +422,8 @@ cargo build --release
 
 Binary location: `target/release/ruconvert` (or `ruconvert.exe` on Windows)
 
-### Development
-
-```bash
-# Run tests
-cargo test
-
-# Check formatting
-cargo fmt --check
-
-# Lint
-cargo clippy -- -D warnings
-
-# Run with debug logging
-RUST_LOG=debug cargo run -- convert test.jpg -f png
-```
-
-## Dependencies
-
-**Core:**
-- `clap` - CLI argument parsing
-- `ratatui` + `crossterm` - Terminal UI
-- `indicatif` + `rayon` - Progress bars and parallelism
-- `tokio` - Async runtime
-- `image` - Image processing
-- `ffmpeg` (system) - Video/audio/HEIC/RAW transcoding
-
-**Format-specific:**
-- `lopdf` + `printpdf` - PDF manipulation
-- `pulldown-cmark` - Markdown parsing
-- `zip` + `tar` + `flate2` - Archives
-- `sha2` + `md-5` + `sha1` - Checksums
-- `walkdir` + `tempfile` - Filesystem utilities
-- `serde` + `serde_json` - Serialization
-- `quick-xml` - XML parsing
-- `colored` - Terminal colors
-- `anyhow` + `thiserror` - Error handling
+---
 
 ## License
 
 MIT License - see [LICENSE](LICENSE) for details.
-
----
-
-Ruconvert - Convert anything, anywhere, offline.
