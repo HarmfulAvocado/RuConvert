@@ -1,4 +1,4 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -44,8 +44,8 @@ pub fn default_install_dir() -> Result<PathBuf> {
 }
 
 pub fn install(options: &InstallOptions) -> Result<InstallReport> {
-    let source_binary = std::env::current_exe()
-        .context("Failed to locate the running ruconvert executable")?;
+    let source_binary =
+        std::env::current_exe().context("Failed to locate the running ruconvert executable")?;
     let install_dir = match &options.dir {
         Some(dir) => dir.clone(),
         None => default_install_dir()?,
@@ -175,7 +175,10 @@ fn user_path_contains(dir: &Path) -> bool {
 
 #[cfg(windows)]
 fn path_status(dir: &Path) -> Result<(bool, String)> {
-    Ok((user_path_contains(dir), "HKCU\\Environment PATH".to_string()))
+    Ok((
+        user_path_contains(dir),
+        "HKCU\\Environment PATH".to_string(),
+    ))
 }
 
 #[cfg(windows)]

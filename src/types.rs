@@ -1,5 +1,5 @@
-use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OperationMode {
@@ -22,7 +22,7 @@ impl Default for ConversionOptions {
     fn default() -> Self {
         Self {
             target_format: String::new(),
-            quality: 85,
+            quality: 100,
             output_dir: None,
             overwrite: true,
         }
@@ -63,7 +63,9 @@ impl AsciiCharset {
     pub fn characters(&self) -> &'static str {
         match self {
             AsciiCharset::Standard => "@%#*+=-:. ",
-            AsciiCharset::Dense => "$@B%8&WM#*oahkbdpqwmZO0QLCJUYXzcvunxrjft/\\|()1{}[]?-_+~<>i!lI;:,\"^`'. ",
+            AsciiCharset::Dense => {
+                "$@B%8&WM#*oahkbdpqwmZO0QLCJUYXzcvunxrjft/\\|()1{}[]?-_+~<>i!lI;:,\"^`'. "
+            }
             AsciiCharset::Detailed => "MWNXK0Okxdolc:;,'... ",
             AsciiCharset::Blocks => "\u{2588}\u{2593}\u{2592}\u{2591} ",
             AsciiCharset::Braille => "\u{28FF}\u{28FE}\u{28BC}\u{28B8}\u{2830}\u{2820} ",

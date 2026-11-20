@@ -27,7 +27,15 @@ pub fn convert_image<P: AsRef<Path>, Q: AsRef<Path>>(
         return png_to_svg(in_path, out_path);
     }
 
-    if in_ext == "heic" || in_ext == "heif" || in_ext == "cr2" || in_ext == "nef" || in_ext == "arw" || in_ext == "dng" || in_ext == "raw" || in_ext == "svg" {
+    if in_ext == "heic"
+        || in_ext == "heif"
+        || in_ext == "cr2"
+        || in_ext == "nef"
+        || in_ext == "arw"
+        || in_ext == "dng"
+        || in_ext == "raw"
+        || in_ext == "svg"
+    {
         return convert_with_ffmpeg(in_path, out_path, options);
     }
 
@@ -47,7 +55,8 @@ fn save_image_with_options(
         "jpg" | "jpeg" => {
             let rgb = img.to_rgb8();
             let mut file = std::fs::File::create(out_path)?;
-            let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, options.quality);
+            let mut encoder =
+                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, options.quality);
             encoder.encode(
                 rgb.as_raw(),
                 rgb.width(),
@@ -56,38 +65,30 @@ fn save_image_with_options(
             )?;
             Ok(())
         }
-        "png" => {
-            img.save_with_format(out_path, ImageFormat::Png)
-                .with_context(|| format!("Failed to save PNG: {}", out_path.display()))
-        }
-        "webp" => {
-            img.save_with_format(out_path, ImageFormat::WebP)
-                .with_context(|| format!("Failed to save WEBP: {}", out_path.display()))
-        }
-        "bmp" => {
-            img.save_with_format(out_path, ImageFormat::Bmp)
-                .with_context(|| format!("Failed to save BMP: {}", out_path.display()))
-        }
-        "ico" => {
-            img.save_with_format(out_path, ImageFormat::Ico)
-                .with_context(|| format!("Failed to save ICO: {}", out_path.display()))
-        }
-        "tiff" | "tif" => {
-            img.save_with_format(out_path, ImageFormat::Tiff)
-                .with_context(|| format!("Failed to save TIFF: {}", out_path.display()))
-        }
-        _ => {
-            img.save(out_path)
-                .with_context(|| format!("Failed to save image to: {}", out_path.display()))
-        }
+        "png" => img
+            .save_with_format(out_path, ImageFormat::Png)
+            .with_context(|| format!("Failed to save PNG: {}", out_path.display())),
+        "webp" => img
+            .save_with_format(out_path, ImageFormat::WebP)
+            .with_context(|| format!("Failed to save WEBP: {}", out_path.display())),
+        "bmp" => img
+            .save_with_format(out_path, ImageFormat::Bmp)
+            .with_context(|| format!("Failed to save BMP: {}", out_path.display())),
+        "ico" => img
+            .save_with_format(out_path, ImageFormat::Ico)
+            .with_context(|| format!("Failed to save ICO: {}", out_path.display())),
+        "tiff" | "tif" => img
+            .save_with_format(out_path, ImageFormat::Tiff)
+            .with_context(|| format!("Failed to save TIFF: {}", out_path.display())),
+        _ => img
+            .save(out_path)
+            .with_context(|| format!("Failed to save image to: {}", out_path.display())),
     }
 }
 
 fn convert_with_ffmpeg(in_path: &Path, out_path: &Path, options: &ConversionOptions) -> Result<()> {
     let mut cmd = Command::new("ffmpeg");
-    cmd.arg("-y")
-        .arg("-i")
-        .arg(in_path);
+    cmd.arg("-y").arg("-i").arg(in_path);
 
     let out_ext = out_path
         .extension()

@@ -35,7 +35,10 @@ pub fn run_compression_batch(
     for file in &files {
         let start = Instant::now();
         let orig_size = std::fs::metadata(file).map(|m| m.len()).unwrap_or(0);
-        let file_name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let file_name = file
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
         reporter.inc_item(&file_name);
 
         let out_path = derive_compressed_path(file, &options.output_dir);
@@ -82,10 +85,10 @@ pub fn compress_file<P: AsRef<Path>, Q: AsRef<Path>>(
     let in_path = input.as_ref();
     let out_path = output.as_ref();
 
-    if let Some(parent) = out_path.parent() {
-        if !parent.exists() {
-            std::fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = out_path.parent()
+        && !parent.exists()
+    {
+        std::fs::create_dir_all(parent)?;
     }
 
     let ext = in_path
@@ -112,8 +115,12 @@ pub fn compress_file<P: AsRef<Path>, Q: AsRef<Path>>(
             archive::create_archive(&items, out_path, options.level)
         }
         _ => {
-            std::fs::copy(in_path, out_path)
-                .with_context(|| format!("Failed to copy unsupported compression target: {}", in_path.display()))?;
+            std::fs::copy(in_path, out_path).with_context(|| {
+                format!(
+                    "Failed to copy unsupported compression target: {}",
+                    in_path.display()
+                )
+            })?;
             Ok(())
         }
     }
@@ -121,7 +128,10 @@ pub fn compress_file<P: AsRef<Path>, Q: AsRef<Path>>(
 
 fn derive_compressed_path(input: &Path, output_dir: &Option<PathBuf>) -> PathBuf {
     let stem = input.file_stem().unwrap_or_default().to_string_lossy();
-    let ext = input.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let ext = input
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
     let file_name = format!("{}_compressed{}", stem, ext);
 
     if let Some(dir) = output_dir {

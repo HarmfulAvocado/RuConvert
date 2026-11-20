@@ -5,15 +5,15 @@ use std::io::Write;
 use std::path::Path;
 
 pub fn png_to_svg<P: AsRef<Path>, Q: AsRef<Path>>(input: P, output: Q) -> Result<()> {
-    let img = image::open(input.as_ref())
-        .with_context(|| format!("Failed to open image for SVG vectorization: {}", input.as_ref().display()))?;
+    let img = image::open(input.as_ref()).with_context(|| {
+        format!(
+            "Failed to open image for SVG vectorization: {}",
+            input.as_ref().display()
+        )
+    })?;
     let (width, height) = img.dimensions();
 
-    let step = if width * height > 500_000 {
-        2
-    } else {
-        1
-    };
+    let step = if width * height > 500_000 { 2 } else { 1 };
 
     let mut svg_content = String::new();
     svg_content.push_str(&format!(

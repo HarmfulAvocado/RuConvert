@@ -26,8 +26,12 @@ pub fn compress_image<P: AsRef<Path>, Q: AsRef<Path>>(
         return compress_avif_ffmpeg(in_path, out_path, options);
     }
 
-    let img = image::open(in_path)
-        .with_context(|| format!("Failed to open image for compression: {}", in_path.display()))?;
+    let img = image::open(in_path).with_context(|| {
+        format!(
+            "Failed to open image for compression: {}",
+            in_path.display()
+        )
+    })?;
 
     let out_file = File::create(out_path)?;
     let mut writer = BufWriter::new(out_file);
@@ -45,11 +49,12 @@ pub fn compress_image<P: AsRef<Path>, Q: AsRef<Path>>(
         }
         "png" => {
             let compression_type = match options.level {
-                1..=3 => CompressionType::Fast,
-                4..=7 => CompressionType::Default,
+                1..=2 => CompressionType::Fast,
+                3..=6 => CompressionType::Default,
                 _ => CompressionType::Best,
             };
-            let encoder = PngEncoder::new_with_quality(&mut writer, compression_type, FilterType::Adaptive);
+            let encoder =
+                PngEncoder::new_with_quality(&mut writer, compression_type, FilterType::Adaptive);
             let rgba = img.to_rgba8();
             encoder.write_image(
                 rgba.as_raw(),
@@ -82,8 +87,13 @@ pub fn compress_image<P: AsRef<Path>, Q: AsRef<Path>>(
     Ok(())
 }
 
-fn compress_avif_ffmpeg(in_path: &Path, out_path: &Path, options: &CompressionOptions) -> Result<()> {
+fn compress_avif_ffmpeg(
+    in_path: &Path,
+    out_path: &Path,
+    options: &CompressionOptions,
+) -> Result<()> {
     let crf = (20 + (options.level as u32 * 3)).min(60);
+    let preset = if options.level >= 7 { "6" } else { "8" };
     let mut cmd = Command::new("ffmpeg");
     cmd.arg("-y")
         .arg("-hide_banner")
@@ -91,11 +101,15 @@ fn compress_avif_ffmpeg(in_path: &Path, out_path: &Path, options: &CompressionOp
         .arg(in_path)
         .arg("-c:v")
         .arg("libsvtav1")
+        .arg("-preset")
+        .arg(preset)
         .arg("-crf")
         .arg(crf.to_string())
         .arg(out_path);
 
-    let output = cmd.output().with_context(|| "Failed to run ffmpeg for AVIF compression")?;
+    let output = cmd
+        .output()
+        .with_context(|| "Failed to run ffmpeg for AVIF compression")?;
     if !output.status.success() {
         let err = String::from_utf8_lossy(&output.stderr);
         anyhow::bail!("AVIF compression failed: {}", err);

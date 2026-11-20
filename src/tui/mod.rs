@@ -3,29 +3,36 @@ pub mod ui;
 use anyhow::Result;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use crossterm::execute;
-use crossterm::terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen};
-use ratatui::backend::CrosstermBackend;
+use crossterm::terminal::{
+    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+};
 use ratatui::Terminal;
+use ratatui::backend::CrosstermBackend;
 use std::io::stdout;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::ascii::render_and_export;
 use crate::checksum::compute_checksum;
 use crate::compressor::run_compression_batch;
 use crate::converter::run_conversion_batch;
+use crate::formats::conversion_targets;
 use crate::inspector::inspect_file;
 use crate::progress::ProgressReporter;
 use crate::types::{
     AsciiCharset, AsciiOptions, ChecksumAlgorithm, CompressionOptions, ConversionOptions,
 };
 
+pub const CONVERSION_QUALITY: u8 = 100;
+pub const COMPRESSION_QUALITY: u8 = 80;
+
+const DIR_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
     FilePicker,
     OperationSelect,
     FormatInput,
-    QualityInput,
     CompressionLevelInput,
     AsciiConfig,
     ChecksumConfig,
@@ -55,7 +62,7 @@ pub struct AppState {
     pub operation_cursor: usize,
 
     pub target_format: String,
-    pub quality: u8,
+    pub format_cursor: usize,
     pub compression_level: u8,
     pub ascii_charset: AsciiCharset,
     pub ascii_colored: bool,
@@ -94,7 +101,7 @@ impl AppState {
             operation_cursor: 0,
 
             target_format: String::new(),
-            quality: 85,
+            format_cursor: 0,
             compression_level: 6,
             ascii_charset: AsciiCharset::Standard,
             ascii_colored: true,
@@ -108,13 +115,20 @@ impl AppState {
             inspector_text: String::new(),
 
             should_quit: false,
-            status_message: "Select a file to get started. Enter=open dir, Space=select file.".to_string(),
+            status_message:
+                "Enter=open/select, Backspace=up, R=refresh, Esc=quit. List refreshes automatically."
+                    .to_string(),
         };
         state.refresh_dir();
         Ok(state)
     }
 
     pub fn refresh_dir(&mut self) {
+        let selected_name = self
+            .current_entry()
+            .and_then(|path| path.file_name())
+            .map(|name| name.to_os_string());
+
         self.dir_entries.clear();
         if let Ok(entries) = std::fs::read_dir(&self.current_dir) {
             let mut list: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
@@ -131,7 +145,20 @@ impl AppState {
             });
             self.dir_entries = list;
         }
-        self.explorer_cursor = self.explorer_cursor.min(self.dir_entries.len().saturating_sub(1));
+
+        let max_index = self.dir_entries.len().saturating_sub(1);
+        self.explorer_cursor = match selected_name {
+            Some(name) => self
+                .dir_entries
+                .iter()
+                .position(|path| path.file_name() == Some(name.as_os_str()))
+                .unwrap_or_else(|| self.explorer_cursor.min(max_index)),
+            None => self.explorer_cursor.min(max_index),
+        };
+
+        if self.explorer_cursor < self.scroll_offset {
+            self.scroll_offset = self.explorer_cursor;
+        }
     }
 
     fn current_entry(&self) -> Option<&PathBuf> {
@@ -142,8 +169,11 @@ impl AppState {
         &self.operations[self.operation_cursor]
     }
 
-    fn default_format_for_file(&self, path: &PathBuf) -> String {
-        let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    fn default_format_for_file(&self, path: &Path) -> String {
+        let ext = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
         match ext.as_str() {
             "jpg" | "jpeg" | "jfif" => "png".to_string(),
             "png" => "jpg".to_string(),
@@ -176,29 +206,37 @@ impl AppState {
             None => return,
         };
 
-        let reporter = ProgressReporter::new_silent(std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0));
+        let reporter =
+            ProgressReporter::new_silent(std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0));
 
         match self.current_operation() {
             Operation::Convert => {
                 let options = ConversionOptions {
                     target_format: self.target_format.clone(),
-                    quality: self.quality,
+                    quality: CONVERSION_QUALITY,
                     output_dir: None,
                     overwrite: true,
                 };
                 let start = Instant::now();
-                let results = run_conversion_batch(&[file.clone()], &options, &reporter);
+                let results =
+                    run_conversion_batch(std::slice::from_ref(&file), &options, &reporter);
                 let elapsed = start.elapsed().as_millis();
 
                 for r in results {
                     if r.success {
-                        let out = r.output_path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
-                        self.result_log.push(format!("[OK] Converted in {} ms", elapsed));
+                        let out = r
+                            .output_path
+                            .as_ref()
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_default();
+                        self.result_log
+                            .push(format!("[OK] Converted in {} ms", elapsed));
                         self.result_log.push(format!("Output: {}", out));
                         if r.output_path.is_some() {
                             let orig_kb = r.original_size as f64 / 1024.0;
                             let res_kb = r.result_size.unwrap_or(0) as f64 / 1024.0;
-                            self.result_log.push(format!("Size: {:.1} KB -> {:.1} KB", orig_kb, res_kb));
+                            self.result_log
+                                .push(format!("Size: {:.1} KB -> {:.1} KB", orig_kb, res_kb));
                         }
                     } else {
                         self.result_log.push(format!("[ERROR] {}", r.message));
@@ -209,21 +247,30 @@ impl AppState {
             Operation::Compress => {
                 let options = CompressionOptions {
                     level: self.compression_level,
-                    quality: self.quality,
+                    quality: COMPRESSION_QUALITY,
                     output_dir: None,
                     overwrite: true,
                 };
                 let start = Instant::now();
-                let results = run_compression_batch(&[file.clone()], &options, &reporter);
+                let results =
+                    run_compression_batch(std::slice::from_ref(&file), &options, &reporter);
                 let elapsed = start.elapsed().as_millis();
 
                 for r in results {
                     if r.success {
                         let orig_kb = r.original_size as f64 / 1024.0;
                         let res_kb = r.result_size.unwrap_or(0) as f64 / 1024.0;
-                        let savings = if orig_kb > 0.0 { ((orig_kb - res_kb) / orig_kb) * 100.0 } else { 0.0 };
-                        self.result_log.push(format!("[OK] Compressed in {} ms", elapsed));
-                        self.result_log.push(format!("Size: {:.1} KB -> {:.1} KB ({:.1}% reduction)", orig_kb, res_kb, savings));
+                        let savings = if orig_kb > 0.0 {
+                            ((orig_kb - res_kb) / orig_kb) * 100.0
+                        } else {
+                            0.0
+                        };
+                        self.result_log
+                            .push(format!("[OK] Compressed in {} ms", elapsed));
+                        self.result_log.push(format!(
+                            "Size: {:.1} KB -> {:.1} KB ({:.1}% reduction)",
+                            orig_kb, res_kb, savings
+                        ));
                         if let Some(out) = r.output_path.as_ref() {
                             self.result_log.push(format!("Output: {}", out.display()));
                         }
@@ -245,13 +292,17 @@ impl AppState {
                 match render_and_export(&file, &opts) {
                     Ok(out) => {
                         self.ascii_preview = out.text.clone();
-                        self.result_log.push(format!("[OK] ASCII art rendered at {} cols x {} rows", out.width, out.height));
+                        self.result_log.push(format!(
+                            "[OK] ASCII art rendered at {} cols x {} rows",
+                            out.width, out.height
+                        ));
                         let export_path = file.with_extension("ascii.txt");
                         let mut export_opts = opts.clone();
                         export_opts.colored = false;
                         export_opts.export_path = Some(export_path.clone());
                         let _ = render_and_export(&file, &export_opts);
-                        self.result_log.push(format!("Exported plain text to: {}", export_path.display()));
+                        self.result_log
+                            .push(format!("Exported plain text to: {}", export_path.display()));
                     }
                     Err(e) => {
                         self.result_log.push(format!("[ERROR] {}", e));
@@ -259,42 +310,53 @@ impl AppState {
                 }
             }
 
-            Operation::Inspect => {
-                match inspect_file(&file) {
-                    Ok(meta) => {
-                        self.inspector_text = format!(
-                            "File: {}\nSize: {} ({} bytes)\nMIME: {}\nExtension: {}{}{}{}{}",
-                            meta.file_name,
-                            meta.human_size,
-                            meta.file_size_bytes,
-                            meta.mime_type,
-                            meta.extension,
-                            meta.image_info.as_ref().map(|s| format!("\nImage: {}", s)).unwrap_or_default(),
-                            meta.pdf_info.as_ref().map(|s| format!("\nPDF: {}", s)).unwrap_or_default(),
-                            meta.archive_info.as_ref().map(|s| format!("\nArchive: {}", s)).unwrap_or_default(),
-                            if !meta.media_streams.is_empty() {
-                                let streams: Vec<String> = meta.media_streams.iter().enumerate()
-                                    .map(|(i, s)| format!("\n  [{}] {}: {}", i, s.stream_type, s.codec))
-                                    .collect();
-                                format!("\nStreams:{}", streams.join(""))
-                            } else {
-                                String::new()
-                            }
-                        );
-                        self.result_log.push("[OK] Metadata extracted.".to_string());
-                    }
-                    Err(e) => {
-                        self.result_log.push(format!("[ERROR] {}", e));
-                    }
+            Operation::Inspect => match inspect_file(&file) {
+                Ok(meta) => {
+                    self.inspector_text = format!(
+                        "File: {}\nSize: {} ({} bytes)\nMIME: {}\nExtension: {}{}{}{}{}",
+                        meta.file_name,
+                        meta.human_size,
+                        meta.file_size_bytes,
+                        meta.mime_type,
+                        meta.extension,
+                        meta.image_info
+                            .as_ref()
+                            .map(|s| format!("\nImage: {}", s))
+                            .unwrap_or_default(),
+                        meta.pdf_info
+                            .as_ref()
+                            .map(|s| format!("\nPDF: {}", s))
+                            .unwrap_or_default(),
+                        meta.archive_info
+                            .as_ref()
+                            .map(|s| format!("\nArchive: {}", s))
+                            .unwrap_or_default(),
+                        if !meta.media_streams.is_empty() {
+                            let streams: Vec<String> = meta
+                                .media_streams
+                                .iter()
+                                .enumerate()
+                                .map(|(i, s)| format!("\n  [{}] {}: {}", i, s.stream_type, s.codec))
+                                .collect();
+                            format!("\nStreams:{}", streams.join(""))
+                        } else {
+                            String::new()
+                        }
+                    );
+                    self.result_log.push("[OK] Metadata extracted.".to_string());
                 }
-            }
+                Err(e) => {
+                    self.result_log.push(format!("[ERROR] {}", e));
+                }
+            },
 
             Operation::Checksum => {
                 match compute_checksum(&file, self.checksum_algo, Some(&reporter)) {
                     Ok(res) => {
                         self.result_log.push(format!("[OK] {:?}", res.algorithm));
                         self.result_log.push(res.hash.clone());
-                        self.result_log.push(format!("Bytes hashed: {}", res.bytes_read));
+                        self.result_log
+                            .push(format!("Bytes hashed: {}", res.bytes_read));
                     }
                     Err(e) => {
                         self.result_log.push(format!("[ERROR] {}", e));
@@ -311,8 +373,14 @@ impl AppState {
             Some(f) => f.clone(),
             None => return,
         };
-        let ext = file.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-        if !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp" | "bmp" | "gif") {
+        let ext = file
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        if !matches!(
+            ext.as_str(),
+            "jpg" | "jpeg" | "png" | "webp" | "bmp" | "gif"
+        ) {
             return;
         }
         let opts = AsciiOptions {
@@ -337,16 +405,22 @@ pub fn run_tui() -> Result<()> {
     let mut terminal = Terminal::new(backend)?;
 
     let mut state = AppState::new()?;
+    let mut last_refresh = Instant::now();
 
     while !state.should_quit {
+        if state.step == Step::FilePicker && last_refresh.elapsed() >= DIR_REFRESH_INTERVAL {
+            state.refresh_dir();
+            last_refresh = Instant::now();
+        }
+
         terminal.draw(|f| ui::draw(f, &mut state))?;
 
-        if event::poll(Duration::from_millis(50))? {
-            if let Event::Key(key) = event::read()? {
-                if key.kind == KeyEventKind::Press {
-                    handle_key(&mut state, key.code);
-                }
-            }
+        if event::poll(Duration::from_millis(50))?
+            && let Event::Key(key) = event::read()?
+            && key.kind == KeyEventKind::Press
+        {
+            handle_key(&mut state, key.code);
+            last_refresh = Instant::now();
         }
     }
 
@@ -362,7 +436,6 @@ fn handle_key(state: &mut AppState, code: KeyCode) {
         Step::FilePicker => handle_file_picker(state, code),
         Step::OperationSelect => handle_operation_select(state, code),
         Step::FormatInput => handle_format_input(state, code),
-        Step::QualityInput => handle_quality_input(state, code),
         Step::CompressionLevelInput => handle_compression_input(state, code),
         Step::AsciiConfig => handle_ascii_config(state, code),
         Step::ChecksumConfig => handle_checksum_config(state, code),
@@ -374,7 +447,11 @@ fn handle_key(state: &mut AppState, code: KeyCode) {
 fn handle_file_picker(state: &mut AppState, code: KeyCode) {
     let visible_rows = 20usize;
     match code {
-        KeyCode::Char('q') => state.should_quit = true,
+        KeyCode::Char('q') | KeyCode::Esc => state.should_quit = true,
+        KeyCode::Char('r') => {
+            state.refresh_dir();
+            state.status_message = "Directory refreshed.".to_string();
+        }
         KeyCode::Up => {
             if state.explorer_cursor > 0 {
                 state.explorer_cursor -= 1;
@@ -403,7 +480,10 @@ fn handle_file_picker(state: &mut AppState, code: KeyCode) {
                     state.selected_file = Some(entry.clone());
                     state.operation_cursor = 0;
                     state.step = Step::OperationSelect;
-                    state.status_message = format!("Selected: {}", entry.file_name().unwrap_or_default().to_string_lossy());
+                    state.status_message = format!(
+                        "Selected: {}",
+                        entry.file_name().unwrap_or_default().to_string_lossy()
+                    );
                 }
             }
         }
@@ -439,17 +519,28 @@ fn handle_operation_select(state: &mut AppState, code: KeyCode) {
         }
         KeyCode::Enter => {
             let file = state.selected_file.clone().unwrap_or_default();
+            let ext = file
+                .extension()
+                .map(|e| e.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
             match state.current_operation().clone() {
                 Operation::Convert => {
                     state.target_format = state.default_format_for_file(&file);
-                    state.text_input = state.target_format.clone();
+                    let targets = conversion_targets(&ext);
+                    state.format_cursor = targets
+                        .iter()
+                        .position(|target| target.format == state.target_format)
+                        .unwrap_or(0);
+                    state.text_input.clear();
                     state.step = Step::FormatInput;
-                    state.status_message = "Type the target format (e.g. mp3, jpg, pdf). Enter to confirm.".to_string();
+                    state.status_message = "Up/Down to pick a format, type a custom one, Enter to convert at max quality.".to_string();
                 }
                 Operation::Compress => {
-                    state.text_input = state.quality.to_string();
-                    state.step = Step::QualityInput;
-                    state.status_message = "Set quality (1-100). Up/Down or type value. Enter to confirm.".to_string();
+                    state.text_input = state.compression_level.to_string();
+                    state.step = Step::CompressionLevelInput;
+                    state.status_message =
+                        "Set compression level (1-9). Up/Down or type. Enter to compress."
+                            .to_string();
                 }
                 Operation::Ascii => {
                     state.ascii_width = 80;
@@ -463,7 +554,8 @@ fn handle_operation_select(state: &mut AppState, code: KeyCode) {
                 }
                 Operation::Checksum => {
                     state.step = Step::ChecksumConfig;
-                    state.status_message = "Select checksum algorithm. Up/Down, Enter to confirm.".to_string();
+                    state.status_message =
+                        "Select checksum algorithm. Up/Down, Enter to confirm.".to_string();
                 }
             }
         }
@@ -472,74 +564,61 @@ fn handle_operation_select(state: &mut AppState, code: KeyCode) {
 }
 
 fn handle_format_input(state: &mut AppState, code: KeyCode) {
-    match code {
-        KeyCode::Esc => {
-            state.step = Step::OperationSelect;
-            state.status_message = "Choose an operation.".to_string();
-        }
-        KeyCode::Enter => {
-            let fmt = state.text_input.trim().trim_start_matches('.').to_lowercase();
-            if !fmt.is_empty() {
-                state.target_format = fmt;
-                state.text_input = state.quality.to_string();
-                state.step = Step::QualityInput;
-                state.status_message = "Set quality (1-100). Up/Down or type value. Enter to confirm.".to_string();
-            }
-        }
-        KeyCode::Backspace => {
-            state.text_input.pop();
-        }
-        KeyCode::Char(c) => {
-            if c.is_alphanumeric() || c == '.' {
-                state.text_input.push(c);
-            }
-        }
-        _ => {}
-    }
-}
+    let ext = state
+        .selected_file
+        .as_ref()
+        .and_then(|path| path.extension())
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let targets = conversion_targets(&ext);
 
-fn handle_quality_input(state: &mut AppState, code: KeyCode) {
     match code {
         KeyCode::Esc => {
             state.step = Step::OperationSelect;
             state.status_message = "Choose an operation.".to_string();
         }
         KeyCode::Up => {
-            if state.quality < 100 {
-                state.quality = (state.quality + 5).min(100);
-                state.text_input = state.quality.to_string();
+            if !targets.is_empty() {
+                state.format_cursor = (state.format_cursor + targets.len() - 1) % targets.len();
+                state.text_input.clear();
             }
         }
         KeyCode::Down => {
-            if state.quality > 5 {
-                state.quality = state.quality.saturating_sub(5).max(1);
-                state.text_input = state.quality.to_string();
+            if !targets.is_empty() {
+                state.format_cursor = (state.format_cursor + 1) % targets.len();
+                state.text_input.clear();
             }
         }
         KeyCode::Enter => {
-            if let Ok(q) = state.text_input.trim().parse::<u8>() {
-                state.quality = q.clamp(1, 100);
+            let typed = state
+                .text_input
+                .trim()
+                .trim_start_matches('.')
+                .to_lowercase();
+            let fmt = if typed.is_empty() {
+                targets
+                    .get(state.format_cursor)
+                    .map(|target| target.format.to_string())
+                    .unwrap_or_default()
+            } else {
+                typed
+            };
+
+            if fmt.is_empty() {
+                state.status_message = "No target format available for this file.".to_string();
+                return;
             }
-            match state.current_operation().clone() {
-                Operation::Compress => {
-                    state.step = Step::CompressionLevelInput;
-                    state.text_input = state.compression_level.to_string();
-                    state.status_message = "Set compression level (1-9). Up/Down or type. Enter to confirm.".to_string();
-                }
-                _ => {
-                    state.step = Step::Running;
-                    state.result_log.clear();
-                    state.execute_operation();
-                }
-            }
+
+            state.target_format = fmt;
+            state.step = Step::Running;
+            state.result_log.clear();
+            state.execute_operation();
         }
         KeyCode::Backspace => {
             state.text_input.pop();
         }
-        KeyCode::Char(c) if c.is_ascii_digit() => {
-            if state.text_input.len() < 3 {
-                state.text_input.push(c);
-            }
+        KeyCode::Char(c) if c.is_alphanumeric() || c == '.' => {
+            state.text_input.push(c);
         }
         _ => {}
     }
@@ -570,10 +649,8 @@ fn handle_compression_input(state: &mut AppState, code: KeyCode) {
         KeyCode::Backspace => {
             state.text_input.pop();
         }
-        KeyCode::Char(c) if c.is_ascii_digit() => {
-            if state.text_input.len() < 1 {
-                state.text_input.push(c);
-            }
+        KeyCode::Char(c) if c.is_ascii_digit() && state.text_input.is_empty() => {
+            state.text_input.push(c);
         }
         _ => {}
     }
@@ -588,12 +665,18 @@ fn handle_ascii_config(state: &mut AppState, code: KeyCode) {
         KeyCode::Char('+') | KeyCode::Right => {
             state.ascii_width = (state.ascii_width + 4).min(220);
             state.refresh_ascii_preview();
-            state.status_message = format!("+/- resize width (current: {}), C=charset, M=color, Enter=export", state.ascii_width);
+            state.status_message = format!(
+                "+/- resize width (current: {}), C=charset, M=color, Enter=export",
+                state.ascii_width
+            );
         }
         KeyCode::Char('-') | KeyCode::Left => {
             state.ascii_width = state.ascii_width.saturating_sub(4).max(20);
             state.refresh_ascii_preview();
-            state.status_message = format!("+/- resize width (current: {}), C=charset, M=color, Enter=export", state.ascii_width);
+            state.status_message = format!(
+                "+/- resize width (current: {}), C=charset, M=color, Enter=export",
+                state.ascii_width
+            );
         }
         KeyCode::Char('c') | KeyCode::Char('C') => {
             state.ascii_charset = match state.ascii_charset {
@@ -614,7 +697,10 @@ fn handle_ascii_config(state: &mut AppState, code: KeyCode) {
         KeyCode::Char('i') | KeyCode::Char('I') => {
             state.ascii_width = 80;
             state.refresh_ascii_preview();
-            state.status_message = format!("Reset to 80 cols. +/- resize (current: {})", state.ascii_width);
+            state.status_message = format!(
+                "Reset to 80 cols. +/- resize (current: {})",
+                state.ascii_width
+            );
         }
         KeyCode::Enter => {
             state.step = Step::Running;
@@ -632,7 +718,10 @@ fn handle_checksum_config(state: &mut AppState, code: KeyCode) {
         ChecksumAlgorithm::Sha1,
         ChecksumAlgorithm::Md5,
     ];
-    let cur_idx = algos.iter().position(|a| *a == state.checksum_algo).unwrap_or(0);
+    let cur_idx = algos
+        .iter()
+        .position(|a| *a == state.checksum_algo)
+        .unwrap_or(0);
 
     match code {
         KeyCode::Esc => {
@@ -640,7 +729,11 @@ fn handle_checksum_config(state: &mut AppState, code: KeyCode) {
             state.status_message = "Choose an operation.".to_string();
         }
         KeyCode::Up => {
-            let idx = if cur_idx == 0 { algos.len() - 1 } else { cur_idx - 1 };
+            let idx = if cur_idx == 0 {
+                algos.len() - 1
+            } else {
+                cur_idx - 1
+            };
             state.checksum_algo = algos[idx];
         }
         KeyCode::Down => {
@@ -663,7 +756,9 @@ fn handle_result(state: &mut AppState, code: KeyCode) {
             state.result_log.clear();
             state.ascii_preview.clear();
             state.inspector_text.clear();
-            state.status_message = "Select a file to get started.".to_string();
+            state.refresh_dir();
+            state.status_message =
+                "Select a file to get started. Esc=quit. List refreshes automatically.".to_string();
         }
         KeyCode::Char('n') | KeyCode::Enter => {
             state.step = Step::OperationSelect;
@@ -672,17 +767,13 @@ fn handle_result(state: &mut AppState, code: KeyCode) {
             state.inspector_text.clear();
             state.status_message = "Choose another operation for the same file.".to_string();
         }
-        KeyCode::Char('+') | KeyCode::Right => {
-            if !state.ascii_preview.is_empty() {
-                state.ascii_width = (state.ascii_width + 4).min(220);
-                state.refresh_ascii_preview();
-            }
+        KeyCode::Char('+') | KeyCode::Right if !state.ascii_preview.is_empty() => {
+            state.ascii_width = (state.ascii_width + 4).min(220);
+            state.refresh_ascii_preview();
         }
-        KeyCode::Char('-') | KeyCode::Left => {
-            if !state.ascii_preview.is_empty() {
-                state.ascii_width = state.ascii_width.saturating_sub(4).max(20);
-                state.refresh_ascii_preview();
-            }
+        KeyCode::Char('-') | KeyCode::Left if !state.ascii_preview.is_empty() => {
+            state.ascii_width = state.ascii_width.saturating_sub(4).max(20);
+            state.refresh_ascii_preview();
         }
         _ => {}
     }

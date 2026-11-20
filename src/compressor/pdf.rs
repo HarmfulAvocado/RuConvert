@@ -20,7 +20,7 @@ pub fn compress_pdf<P: AsRef<Path>, Q: AsRef<Path>>(
     doc.prune_objects();
     doc.delete_zero_length_streams();
 
-    for (_, object) in doc.objects.iter_mut() {
+    for object in doc.objects.values_mut() {
         if let Object::Stream(ref mut stream) = *object {
             compress_stream(stream);
         }
@@ -37,18 +37,19 @@ pub fn compress_pdf<P: AsRef<Path>, Q: AsRef<Path>>(
 
 fn compress_stream(stream: &mut Stream) {
     if let Ok(content) = stream.decompressed_content() {
-        use flate2::write::ZlibEncoder;
         use flate2::Compression;
+        use flate2::write::ZlibEncoder;
         use std::io::Write;
 
         let mut encoder = ZlibEncoder::new(Vec::new(), Compression::best());
-        if encoder.write_all(&content).is_ok() {
-            if let Ok(compressed) = encoder.finish() {
-                if compressed.len() < stream.content.len() || stream.content.is_empty() {
-                    stream.set_content(compressed);
-                    stream.dict.set("Filter", Object::Name(b"FlateDecode".to_vec()));
-                }
-            }
+        if encoder.write_all(&content).is_ok()
+            && let Ok(compressed) = encoder.finish()
+            && (compressed.len() < stream.content.len() || stream.content.is_empty())
+        {
+            stream.set_content(compressed);
+            stream
+                .dict
+                .set("Filter", Object::Name(b"FlateDecode".to_vec()));
         }
     }
 }

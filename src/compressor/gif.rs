@@ -25,9 +25,15 @@ pub fn compress_gif<P: AsRef<Path>, Q: AsRef<Path>>(
         _ => 10,
     };
 
+    let scale = match options.level {
+        1..=3 => 1.0,
+        4..=6 => 0.85,
+        7..=8 => 0.7,
+        _ => 0.6,
+    };
+
     let filter = format!(
-        "fps={},scale=iw*0.85:ih*0.85:flags=lanczos,split [a][b];[a] palettegen=max_colors={} [p];[b][p] paletteuse=dither=bayer",
-        fps, max_colors
+        "fps={fps},scale=iw*{scale}:ih*{scale}:flags=lanczos,split [a][b];[a] palettegen=max_colors={max_colors} [p];[b][p] paletteuse=dither=bayer"
     );
 
     let output_res = Command::new("ffmpeg")

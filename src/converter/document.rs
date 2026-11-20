@@ -2,7 +2,9 @@ use anyhow::{Context, Result};
 use image::GenericImageView;
 use lopdf::Document as LopdfDoc;
 use lopdf::Object;
-use printpdf::{BuiltinFont, ColorBits, ColorSpace, Image, ImageTransform, ImageXObject, Mm, PdfDocument, Px};
+use printpdf::{
+    BuiltinFont, ColorBits, ColorSpace, Image, ImageTransform, ImageXObject, Mm, PdfDocument, Px,
+};
 use quick_xml::events::Event;
 use quick_xml::reader::Reader;
 use std::fs::File;
@@ -38,9 +40,7 @@ pub fn convert_document<P: AsRef<Path>, Q: AsRef<Path>>(input: P, output: Q) -> 
             let content = std::fs::read_to_string(in_path)?;
             html_to_pdf(&content, out_path)
         }
-        ("jpg" | "jpeg" | "png" | "webp" | "bmp", "pdf") => {
-            image_to_pdf(in_path, out_path)
-        }
+        ("jpg" | "jpeg" | "png" | "webp" | "bmp", "pdf") => image_to_pdf(in_path, out_path),
         ("heic", "pdf") => {
             let temp_dir = tempfile::tempdir()?;
             let temp_jpg = temp_dir.path().join("frame.jpg");
@@ -111,7 +111,8 @@ pub fn txt_to_pdf(text: &str, output: &Path) -> Result<()> {
 }
 
 pub fn markdown_to_pdf(markdown: &str, output: &Path) -> Result<()> {
-    let (doc, page1, layer1) = PdfDocument::new("Markdown Document", Mm(210.0), Mm(297.0), "Layer 1");
+    let (doc, page1, layer1) =
+        PdfDocument::new("Markdown Document", Mm(210.0), Mm(297.0), "Layer 1");
     let font_regular = doc.add_builtin_font(BuiltinFont::Helvetica)?;
     let font_bold = doc.add_builtin_font(BuiltinFont::HelveticaBold)?;
     let font_mono = doc.add_builtin_font(BuiltinFont::Courier)?;
@@ -214,13 +215,25 @@ pub fn html_to_pdf(html: &str, output: &Path) -> Result<()> {
             }
             Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
                 let name = e.name();
-                if name.as_ref() == b"p" || name.as_ref() == b"div" || name.as_ref() == b"br" || name.as_ref() == b"h1" || name.as_ref() == b"h2" || name.as_ref() == b"h3" || name.as_ref() == b"li" {
+                if name.as_ref() == b"p"
+                    || name.as_ref() == b"div"
+                    || name.as_ref() == b"br"
+                    || name.as_ref() == b"h1"
+                    || name.as_ref() == b"h2"
+                    || name.as_ref() == b"h3"
+                    || name.as_ref() == b"li"
+                {
                     plain_text.push('\n');
                 }
             }
             Ok(Event::End(e)) => {
                 let name = e.name();
-                if name.as_ref() == b"p" || name.as_ref() == b"div" || name.as_ref() == b"h1" || name.as_ref() == b"h2" || name.as_ref() == b"h3" {
+                if name.as_ref() == b"p"
+                    || name.as_ref() == b"div"
+                    || name.as_ref() == b"h1"
+                    || name.as_ref() == b"h2"
+                    || name.as_ref() == b"h3"
+                {
                     plain_text.push('\n');
                 }
             }
@@ -235,8 +248,12 @@ pub fn html_to_pdf(html: &str, output: &Path) -> Result<()> {
 }
 
 pub fn image_to_pdf(image_path: &Path, output: &Path) -> Result<()> {
-    let dyn_img = image::open(image_path)
-        .with_context(|| format!("Failed to open image for PDF embedding: {}", image_path.display()))?;
+    let dyn_img = image::open(image_path).with_context(|| {
+        format!(
+            "Failed to open image for PDF embedding: {}",
+            image_path.display()
+        )
+    })?;
     let (width, height) = dyn_img.dimensions();
 
     let page_width_mm = 210.0f32;
@@ -257,7 +274,12 @@ pub fn image_to_pdf(image_path: &Path, output: &Path) -> Result<()> {
     let x_pos = margin_mm + (avail_width_mm - scaled_w) / 2.0;
     let y_pos = margin_mm + (avail_height_mm - scaled_h) / 2.0;
 
-    let (doc, page1, layer1) = PdfDocument::new("Image Document", Mm(page_width_mm), Mm(page_height_mm), "Layer 1");
+    let (doc, page1, layer1) = PdfDocument::new(
+        "Image Document",
+        Mm(page_width_mm),
+        Mm(page_height_mm),
+        "Layer 1",
+    );
     let current_layer = doc.get_page(page1).get_layer(layer1);
 
     let rgb_raw = dyn_img.to_rgb8().into_raw();
@@ -301,10 +323,10 @@ pub fn pdf_to_jpg(pdf_path: &Path, jpg_path: &Path) -> Result<()> {
         .arg("1")
         .arg(jpg_path)
         .output()
+        && output.status.success()
+        && jpg_path.exists()
     {
-        if output.status.success() && jpg_path.exists() {
-            return Ok(());
-        }
+        return Ok(());
     }
 
     if let Ok(output) = Command::new("pdftoppm")
@@ -313,24 +335,32 @@ pub fn pdf_to_jpg(pdf_path: &Path, jpg_path: &Path) -> Result<()> {
         .arg(pdf_path)
         .arg(jpg_path.with_extension(""))
         .output()
+        && output.status.success()
+        && jpg_path.exists()
     {
-        if output.status.success() && jpg_path.exists() {
-            return Ok(());
-        }
+        return Ok(());
     }
 
-    let doc = LopdfDoc::load(pdf_path)
-        .with_context(|| format!("Failed to load PDF for JPG conversion: {}", pdf_path.display()))?;
+    let doc = LopdfDoc::load(pdf_path).with_context(|| {
+        format!(
+            "Failed to load PDF for JPG conversion: {}",
+            pdf_path.display()
+        )
+    })?;
 
-    for (_, object) in doc.objects.iter() {
+    for object in doc.objects.values() {
         if let Object::Stream(stream) = object {
-            let is_image = stream.dict.get(b"Subtype")
+            let is_image = stream
+                .dict
+                .get(b"Subtype")
                 .and_then(|o| o.as_name())
                 .map(|name| name == b"Image")
                 .unwrap_or(false);
 
             if is_image {
-                let filter = stream.dict.get(b"Filter")
+                let filter = stream
+                    .dict
+                    .get(b"Filter")
                     .and_then(|o| o.as_name())
                     .unwrap_or(b"");
 
@@ -340,8 +370,16 @@ pub fn pdf_to_jpg(pdf_path: &Path, jpg_path: &Path) -> Result<()> {
                 }
 
                 if let Ok(content) = stream.decompressed_content() {
-                    let width = stream.dict.get(b"Width").and_then(|o| o.as_i64()).unwrap_or(0) as u32;
-                    let height = stream.dict.get(b"Height").and_then(|o| o.as_i64()).unwrap_or(0) as u32;
+                    let width = stream
+                        .dict
+                        .get(b"Width")
+                        .and_then(|o| o.as_i64())
+                        .unwrap_or(0) as u32;
+                    let height = stream
+                        .dict
+                        .get(b"Height")
+                        .and_then(|o| o.as_i64())
+                        .unwrap_or(0) as u32;
                     if width > 0 && height > 0 {
                         if content.len() == (width * height * 3) as usize {
                             image::save_buffer(
@@ -396,10 +434,8 @@ fn draw_char(img: &mut image::RgbImage, start_x: u32, start_y: u32, ch: char) {
         for dx in 0..6 {
             let px = start_x + dx;
             let py = start_y + dy;
-            if px < img.width() && py < img.height() {
-                if dy % 2 == 0 || dx == 0 || dx == 5 {
-                    img.put_pixel(px, py, image::Rgb([30, 30, 30]));
-                }
+            if px < img.width() && py < img.height() && (dy % 2 == 0 || dx == 0 || dx == 5) {
+                img.put_pixel(px, py, image::Rgb([30, 30, 30]));
             }
         }
     }
@@ -418,15 +454,15 @@ pub fn extract_text_from_pdf(pdf_path: &Path) -> Result<String> {
     }
 
     if full_text.trim().is_empty() {
-        for (_, object) in doc.objects.iter() {
-            if let Object::Stream(stream) = object {
-                if let Ok(decompressed) = stream.decompressed_content() {
-                    let s = String::from_utf8_lossy(&decompressed);
-                    for line in s.lines() {
-                        if line.ends_with("Tj") || line.ends_with("TJ") {
-                            full_text.push_str(line.trim());
-                            full_text.push('\n');
-                        }
+        for object in doc.objects.values() {
+            if let Object::Stream(stream) = object
+                && let Ok(decompressed) = stream.decompressed_content()
+            {
+                let s = String::from_utf8_lossy(&decompressed);
+                for line in s.lines() {
+                    if line.ends_with("Tj") || line.ends_with("TJ") {
+                        full_text.push_str(line.trim());
+                        full_text.push('\n');
                     }
                 }
             }
@@ -457,10 +493,12 @@ pub fn pdf_to_docx(pdf_path: &Path, docx_path: &Path) -> Result<()> {
 </Relationships>"#)?;
 
     zip.start_file("word/document.xml", options)?;
-    let mut doc_xml = String::from(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    let mut doc_xml = String::from(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:body>
-"#);
+"#,
+    );
 
     for line in text.lines() {
         let trimmed = line.trim();
@@ -486,21 +524,25 @@ pub fn pdf_to_epub(pdf_path: &Path, epub_path: &Path) -> Result<()> {
     let mut zip = ZipWriter::new(file);
 
     let store_opt = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-    let deflate_opt = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let deflate_opt =
+        SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
     zip.start_file("mimetype", store_opt)?;
     zip.write_all(b"application/epub+zip")?;
 
     zip.start_file("META-INF/container.xml", deflate_opt)?;
-    zip.write_all(br#"<?xml version="1.0" encoding="UTF-8"?>
+    zip.write_all(
+        br#"<?xml version="1.0" encoding="UTF-8"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
   <rootfiles>
     <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
   </rootfiles>
-</container>"#)?;
+</container>"#,
+    )?;
 
     zip.start_file("OEBPS/content.opf", deflate_opt)?;
-    zip.write_all(br#"<?xml version="1.0" encoding="UTF-8"?>
+    zip.write_all(
+        br#"<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" unique-identifier="BookId" version="2.0">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
     <dc:title>Converted PDF</dc:title>
@@ -513,15 +555,18 @@ pub fn pdf_to_epub(pdf_path: &Path, epub_path: &Path) -> Result<()> {
   <spine toc="ncx">
     <itemref idref="chapter1"/>
   </spine>
-</package>"#)?;
+</package>"#,
+    )?;
 
     zip.start_file("OEBPS/chapter1.xhtml", deflate_opt)?;
-    let mut xhtml = String::from(r#"<?xml version="1.0" encoding="UTF-8"?>
+    let mut xhtml = String::from(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml">
 <head><title>Converted Content</title></head>
 <body>
-"#);
+"#,
+    );
 
     for line in text.lines() {
         let trimmed = line.trim();
@@ -559,7 +604,12 @@ pub fn epub_to_pdf(epub_path: &Path, pdf_path: &Path) -> Result<()> {
                     }
                     Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
                         let n = e.name();
-                        if n.as_ref() == b"p" || n.as_ref() == b"div" || n.as_ref() == b"br" || n.as_ref() == b"h1" || n.as_ref() == b"h2" {
+                        if n.as_ref() == b"p"
+                            || n.as_ref() == b"div"
+                            || n.as_ref() == b"br"
+                            || n.as_ref() == b"h1"
+                            || n.as_ref() == b"h2"
+                        {
                             all_text.push('\n');
                         }
                     }
@@ -578,7 +628,8 @@ pub fn epub_to_pdf(epub_path: &Path, pdf_path: &Path) -> Result<()> {
 pub fn docx_to_pdf(docx_path: &Path, pdf_path: &Path) -> Result<()> {
     let file = File::open(docx_path)?;
     let mut archive = ZipArchive::new(file)?;
-    let mut doc_entry = archive.by_name("word/document.xml")
+    let mut doc_entry = archive
+        .by_name("word/document.xml")
         .with_context(|| "Invalid DOCX: missing word/document.xml")?;
 
     let mut xml_content = String::new();

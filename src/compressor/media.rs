@@ -18,10 +18,7 @@ pub fn compress_media<P: AsRef<Path>, Q: AsRef<Path>>(
         .unwrap_or_default();
 
     let mut cmd = Command::new("ffmpeg");
-    cmd.arg("-y")
-        .arg("-hide_banner")
-        .arg("-i")
-        .arg(in_path);
+    cmd.arg("-y").arg("-hide_banner").arg("-i").arg(in_path);
 
     match ext.as_str() {
         "mp3" => {
@@ -31,10 +28,7 @@ pub fn compress_media<P: AsRef<Path>, Q: AsRef<Path>>(
                 7..=8 => "128k",
                 _ => "96k",
             };
-            cmd.arg("-c:a")
-                .arg("libmp3lame")
-                .arg("-b:a")
-                .arg(bitrate);
+            cmd.arg("-c:a").arg("libmp3lame").arg("-b:a").arg(bitrate);
         }
         "wav" => {
             let ar = match options.level {
@@ -42,10 +36,7 @@ pub fn compress_media<P: AsRef<Path>, Q: AsRef<Path>>(
                 5..=7 => "32000",
                 _ => "22050",
             };
-            cmd.arg("-c:a")
-                .arg("pcm_s16le")
-                .arg("-ar")
-                .arg(ar);
+            cmd.arg("-c:a").arg("pcm_s16le").arg("-ar").arg(ar);
         }
         "flac" => {
             let flac_level = (options.level.clamp(1, 9) - 1).to_string();
@@ -61,17 +52,14 @@ pub fn compress_media<P: AsRef<Path>, Q: AsRef<Path>>(
                 7..=8 => "96k",
                 _ => "64k",
             };
-            cmd.arg("-c:a")
-                .arg("aac")
-                .arg("-b:a")
-                .arg(bitrate);
+            cmd.arg("-c:a").arg("aac").arg("-b:a").arg(bitrate);
         }
         "mp4" | "mkv" | "mov" | "avi" | "webm" => {
             let crf = (20 + (options.level as u32 * 2)).min(45);
             let preset = match options.level {
-                1..=3 => "fast",
-                4..=6 => "medium",
-                _ => "slow",
+                1..=3 => "medium",
+                4..=6 => "slow",
+                _ => "slower",
             };
 
             cmd.arg("-c:v")
@@ -80,22 +68,27 @@ pub fn compress_media<P: AsRef<Path>, Q: AsRef<Path>>(
                 .arg(crf.to_string())
                 .arg("-preset")
                 .arg(preset)
+                .arg("-pix_fmt")
+                .arg("yuv420p")
                 .arg("-c:a")
                 .arg("aac")
                 .arg("-b:a")
                 .arg("128k");
+
+            if matches!(ext.as_str(), "mp4" | "mov") {
+                cmd.arg("-movflags").arg("+faststart");
+            }
         }
         _ => {
-            cmd.arg("-c:v")
-                .arg("libx264")
-                .arg("-crf")
-                .arg("28");
+            cmd.arg("-c:v").arg("libx264").arg("-crf").arg("28");
         }
     }
 
     cmd.arg(out_path);
 
-    let output_res = cmd.output().with_context(|| "Failed to execute ffmpeg for media compression")?;
+    let output_res = cmd
+        .output()
+        .with_context(|| "Failed to execute ffmpeg for media compression")?;
     if !output_res.status.success() {
         let err = String::from_utf8_lossy(&output_res.stderr);
         anyhow::bail!("Media compression failed: {}", err);

@@ -1,7 +1,9 @@
 pub mod ascii;
 pub mod checksum;
 pub mod compressor;
+pub mod context_menu;
 pub mod converter;
+pub mod formats;
 pub mod inspector;
 pub mod installer;
 pub mod progress;
@@ -13,7 +15,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use colored::*;
 use std::path::PathBuf;
 
-use crate::ascii::{render_and_export};
+use crate::ascii::render_and_export;
 use crate::checksum::compute_checksum;
 use crate::compressor::archive::create_archive;
 use crate::compressor::run_compression_batch;
@@ -29,7 +31,9 @@ use crate::types::{
 #[command(name = "ruconvert")]
 #[command(author = "Ruconvert Contributors")]
 #[command(version = "0.1.0")]
-#[command(about = "High-performance, memory-safe offline file converter, compressor, and ASCII renderer")]
+#[command(
+    about = "High-performance, memory-safe offline file converter, compressor, and ASCII renderer"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
@@ -41,16 +45,35 @@ enum Commands {
         #[arg(required = true, help = "Input file(s) or directories")]
         inputs: Vec<PathBuf>,
 
-        #[arg(short = 'f', long = "format", required = true, help = "Target format extension (e.g. mp3, mp4, png, pdf, docx, epub, gif)")]
+        #[arg(
+            short = 'f',
+            long = "format",
+            required = true,
+            help = "Target format extension (e.g. mp3, mp4, png, pdf, docx, epub, gif)"
+        )]
         format: String,
 
-        #[arg(short = 'q', long = "quality", default_value_t = 85, help = "Quality factor (1-100)")]
+        #[arg(
+            short = 'q',
+            long = "quality",
+            default_value_t = 100,
+            help = "Quality factor (1-100)"
+        )]
         quality: u8,
 
-        #[arg(short = 'o', long = "output-dir", help = "Optional target output directory")]
+        #[arg(
+            short = 'o',
+            long = "output-dir",
+            help = "Optional target output directory"
+        )]
         output_dir: Option<PathBuf>,
 
-        #[arg(short = 'y', long = "overwrite", default_value_t = true, help = "Overwrite existing output files")]
+        #[arg(
+            short = 'y',
+            long = "overwrite",
+            default_value_t = true,
+            help = "Overwrite existing output files"
+        )]
         overwrite: bool,
     },
 
@@ -58,16 +81,34 @@ enum Commands {
         #[arg(required = true, help = "Input file(s) or directories")]
         inputs: Vec<PathBuf>,
 
-        #[arg(short = 'l', long = "level", default_value_t = 6, help = "Compression level (1-9)")]
+        #[arg(
+            short = 'l',
+            long = "level",
+            default_value_t = 6,
+            help = "Compression level (1-9)"
+        )]
         level: u8,
 
-        #[arg(short = 'q', long = "quality", default_value_t = 80, help = "Quality factor (1-100)")]
+        #[arg(
+            short = 'q',
+            long = "quality",
+            default_value_t = 80,
+            help = "Quality factor (1-100)"
+        )]
         quality: u8,
 
-        #[arg(short = 'o', long = "output-dir", help = "Optional target output directory")]
+        #[arg(
+            short = 'o',
+            long = "output-dir",
+            help = "Optional target output directory"
+        )]
         output_dir: Option<PathBuf>,
 
-        #[arg(short = 'a', long = "archive", help = "Bundle all inputs into an archive (.zip, .tar, .tar.gz)")]
+        #[arg(
+            short = 'a',
+            long = "archive",
+            help = "Bundle all inputs into an archive (.zip, .tar, .tar.gz)"
+        )]
         archive: Option<PathBuf>,
     },
 
@@ -75,7 +116,11 @@ enum Commands {
         #[arg(required = true, help = "Input image file")]
         input: PathBuf,
 
-        #[arg(short = 'w', long = "width", help = "Output width in columns (default: fits terminal width)")]
+        #[arg(
+            short = 'w',
+            long = "width",
+            help = "Output width in columns (default: fits terminal width)"
+        )]
         width: Option<u32>,
 
         #[arg(short = 'c', long = "charset", value_enum, default_value_t = CliAsciiCharset::Standard, help = "Character set palette")]
@@ -110,12 +155,34 @@ enum Commands {
     Tui,
 
     Install {
-        #[arg(short = 'd', long = "dir", help = "Install directory (default: user bin directory)")]
+        #[arg(
+            short = 'd',
+            long = "dir",
+            help = "Install directory (default: user bin directory)"
+        )]
         dir: Option<PathBuf>,
 
-        #[arg(long = "dry-run", help = "Show what would happen without writing anything")]
+        #[arg(
+            long = "dry-run",
+            help = "Show what would happen without writing anything"
+        )]
         dry_run: bool,
     },
+
+    #[command(name = "context-menu")]
+    ContextMenu {
+        #[arg(
+            value_enum,
+            help = "Install or remove the Explorer context menu (Windows only)"
+        )]
+        action: ContextAction,
+    },
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug)]
+enum ContextAction {
+    Install,
+    Remove,
 }
 
 #[derive(ValueEnum, Clone, Copy, Debug)]
@@ -171,7 +238,10 @@ fn calculate_total_bytes(paths: &[PathBuf]) -> (u64, u64) {
             count += 1;
             bytes += std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         } else if path.is_dir() {
-            for entry in walkdir::WalkDir::new(path).into_iter().filter_map(|e| e.ok()) {
+            for entry in walkdir::WalkDir::new(path)
+                .into_iter()
+                .filter_map(|e| e.ok())
+            {
                 if entry.file_type().is_file() {
                     count += 1;
                     bytes += entry.metadata().map(|m| m.len()).unwrap_or(0);
@@ -219,10 +289,18 @@ fn main() -> Result<()> {
 
             println!("\n{}", "--- Conversion Summary ---".cyan().bold());
             for r in results {
-                let fname = r.input_path.file_name().unwrap_or_default().to_string_lossy();
+                let fname = r
+                    .input_path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy();
                 if r.success {
                     successful += 1;
-                    let out_name = r.output_path.as_ref().map(|p| p.file_name().unwrap_or_default().to_string_lossy()).unwrap_or_default();
+                    let out_name = r
+                        .output_path
+                        .as_ref()
+                        .map(|p| p.file_name().unwrap_or_default().to_string_lossy())
+                        .unwrap_or_default();
                     println!(
                         "  {} {} -> {} ({} ms)",
                         "[OK]".green().bold(),
@@ -232,12 +310,7 @@ fn main() -> Result<()> {
                     );
                 } else {
                     failed += 1;
-                    println!(
-                        "  {} {}: {}",
-                        "[FAIL]".red().bold(),
-                        fname,
-                        r.message
-                    );
+                    println!("  {} {}: {}", "[FAIL]".red().bold(), fname, r.message);
                 }
             }
             println!(
@@ -293,7 +366,11 @@ fn main() -> Result<()> {
 
             println!("\n{}", "--- Compression Summary ---".cyan().bold());
             for r in results {
-                let fname = r.input_path.file_name().unwrap_or_default().to_string_lossy();
+                let fname = r
+                    .input_path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy();
                 if r.success {
                     successful += 1;
                     let orig_kb = r.original_size as f64 / 1024.0;
@@ -313,12 +390,7 @@ fn main() -> Result<()> {
                     );
                 } else {
                     failed += 1;
-                    println!(
-                        "  {} {}: {}",
-                        "[FAIL]".red().bold(),
-                        fname,
-                        r.message
-                    );
+                    println!("  {} {}: {}", "[FAIL]".red().bold(), fname, r.message);
                 }
             }
             println!(
@@ -367,7 +439,11 @@ fn main() -> Result<()> {
                             println!("{}", "=".repeat(60).cyan());
                             println!("File: {}", meta.file_name.bold());
                             println!("Path: {}", meta.file_path);
-                            println!("Size: {} ({} bytes)", meta.human_size.green(), meta.file_size_bytes);
+                            println!(
+                                "Size: {} ({} bytes)",
+                                meta.human_size.green(),
+                                meta.file_size_bytes
+                            );
                             println!("Extension: {}", meta.extension);
                             println!("MIME: {}", meta.mime_type.yellow());
                             if let Some(ref img) = meta.image_info {
@@ -385,13 +461,24 @@ fn main() -> Result<()> {
                             if !meta.media_streams.is_empty() {
                                 println!("Streams:");
                                 for (i, stream) in meta.media_streams.iter().enumerate() {
-                                    println!("  [Stream #{}] {}: {} ({})", i, stream.stream_type.cyan(), stream.codec.bold(), stream.details);
+                                    println!(
+                                        "  [Stream #{}] {}: {} ({})",
+                                        i,
+                                        stream.stream_type.cyan(),
+                                        stream.codec.bold(),
+                                        stream.details
+                                    );
                                 }
                             }
                         }
                     }
                     Err(e) => {
-                        eprintln!("{} Failed to inspect {}: {}", "[FAIL]".red().bold(), path.display(), e);
+                        eprintln!(
+                            "{} Failed to inspect {}: {}",
+                            "[FAIL]".red().bold(),
+                            path.display(),
+                            e
+                        );
                     }
                 }
             }
@@ -406,7 +493,11 @@ fn main() -> Result<()> {
             let (count, total_bytes) = calculate_total_bytes(&inputs);
             let reporter = ProgressReporter::new_cli(count, total_bytes, "Hashing files");
 
-            println!("\n{} ({:?}):", "Calculating Checksums".cyan().bold(), algorithm);
+            println!(
+                "\n{} ({:?}):",
+                "Calculating Checksums".cyan().bold(),
+                algorithm
+            );
             for path in &inputs {
                 if path.is_file() {
                     let fname = path.file_name().unwrap_or_default().to_string_lossy();
@@ -439,9 +530,8 @@ fn main() -> Result<()> {
 
             if report.binary_copied {
                 println!(
-                    "  {} {} -> {}",
+                    "  {} Installed executable as -> {}",
                     prefix,
-                    "Installed executable as",
                     report.binary_path.display()
                 );
             } else {
@@ -485,6 +575,11 @@ fn main() -> Result<()> {
 
             println!("\nRun 'ruconvert' from a new terminal session.\n");
         }
+
+        Some(Commands::ContextMenu { action }) => match action {
+            ContextAction::Install => context_menu::install()?,
+            ContextAction::Remove => context_menu::remove()?,
+        },
     }
 
     Ok(())

@@ -22,8 +22,7 @@ pub fn convert_animation<P: AsRef<Path>, Q: AsRef<Path>>(
         .unwrap_or_default();
 
     let mut cmd = Command::new("ffmpeg");
-    cmd.arg("-y")
-        .arg("-hide_banner");
+    cmd.arg("-y").arg("-hide_banner");
 
     if out_ext == "gif" {
         cmd.arg("-i")
@@ -48,12 +47,12 @@ pub fn convert_animation<P: AsRef<Path>, Q: AsRef<Path>>(
             .arg("0")
             .arg(out_path);
     } else {
-        cmd.arg("-i")
-            .arg(in_path)
-            .arg(out_path);
+        cmd.arg("-i").arg(in_path).arg(out_path);
     }
 
-    let output = cmd.output().with_context(|| "Failed to execute ffmpeg for animation conversion")?;
+    let output = cmd
+        .output()
+        .with_context(|| "Failed to execute ffmpeg for animation conversion")?;
     if !output.status.success() {
         let err = String::from_utf8_lossy(&output.stderr);
         anyhow::bail!("Animation conversion failed: {}", err);

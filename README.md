@@ -12,6 +12,7 @@ High-performance, CLI-based, offline file converter, compressor, and ASCII rende
 - [Supported Formats](#supported-formats)
 - [ASCII Art Options](#ascii-art-options)
 - [Checksum Algorithms](#checksum-algorithms)
+- [Windows Context Menu](#windows-context-menu)
 - [Building from Source](#building-from-source)
 - [License](#license)
 
@@ -22,6 +23,7 @@ High-performance, CLI-based, offline file converter, compressor, and ASCII rende
 - **Offline operation** - no telemetry, no network calls
 - **Cross-platform** - Windows, macOS, Linux
 - **Terminal UI** - interactive mode for visual workflows
+- **Explorer context menu** - convert or compress files from the right-click menu on Windows
 - **Extensive format support** - 50+ input/output formats
 
 ## Installation
@@ -64,6 +66,9 @@ ruconvert tui
 
 # Alternative launch interactive TUI
 ruconvert
+
+# Add convert/compress entries to the Windows right-click menu
+ruconvert context-menu install
 ```
 
 ## Commands
@@ -78,9 +83,11 @@ ruconvert convert <INPUT>... -f <FORMAT> [OPTIONS]
 
 **Options:**
 - `-f, --format <FORMAT>` - Target format extension (required)
-- `-q, --quality <1-100>` - Quality factor (default: 85)
+- `-q, --quality <1-100>` - Quality factor (default: 100)
 - `-o, --output-dir <DIR>` - Output directory
 - `-y, --overwrite` - Overwrite existing files (default: true)
+
+Conversions default to maximum quality. Use `compress` when the goal is a smaller file.
 
 **Examples:**
 ```bash
@@ -88,7 +95,7 @@ ruconvert convert <INPUT>... -f <FORMAT> [OPTIONS]
 ruconvert convert image.png -f jpg
 
 # Batch convert directory to WebP
-ruconvert convert ./photos -f webp -q 90
+ruconvert convert ./photos -f webp
 
 # Convert multiple files to PDF
 ruconvert convert doc.txt notes.md -f pdf
@@ -210,8 +217,10 @@ ruconvert tui
 ```
 
 The TUI provides:
-- File browser with preview
-- Visual conversion/compression pipeline
+- File browser with preview and automatic directory refresh
+- Per-file target format picker
+- Conversions at maximum quality with no quality prompt
+- Compression level control
 - Real-time progress tracking
 - Batch queue management
 
@@ -330,7 +339,7 @@ ruconvert compress picture.webp -l 5
 
 | Format | Video Codec | Audio Codec | Level Mapping |
 |--------|-------------|-------------|---------------|
-| MP4, MKV, MOV, AVI, WebM | H.264 | AAC 128k | CRF 20-45, preset fast/slow |
+| MP4, MKV, MOV, AVI, WebM | H.264 | AAC 128k | CRF 22-38, preset medium/slower |
 | MP3 | - | LAME | 256k→96k by level |
 | WAV | - | PCM | 44.1kHz→22.05kHz by level |
 | FLAC | - | FLAC | Level 0-8 |
@@ -356,7 +365,7 @@ ruconvert compress document.pdf
 ### GIF Compression
 
 - Frame rate reduction (15→10 fps by level)
-- Scale reduction (85% by level)
+- Scale reduction (100% to 60% by level)
 - Palette optimization (192→32 colors by level)
 - Bayer dithering
 
@@ -404,6 +413,27 @@ Default 0.5 compensates for terminal character cell proportions (height ≈ 2× 
 | SHA-256 | 256-bit (64 hex) | Default, recommended |
 | SHA-512 | 512-bit (128 hex) | High security |
 
+## Windows Context Menu
+
+Register RuConvert in the File Explorer right-click menu. Entries are added per supported file type and run hidden, so no terminal window opens.
+
+```bash
+# Add the context menu entries
+ruconvert context-menu install
+
+# Remove them
+ruconvert context-menu remove
+```
+
+Right-click a supported file and choose:
+
+- `RuConvert > Compress` - reduce the file size in place
+- `RuConvert > Convert to` - pick a target format at maximum quality
+
+The menu points at the executable that ran the install command. Run `ruconvert install` first and then `ruconvert context-menu install` from the installed copy to keep a stable target. On Windows 11 the entry appears under `Show more options`.
+
+Shell integration is Windows-only. On Linux, use the CLI or your file manager's script/action system.
+
 ## Building from Source
 
 ### Prerequisites
@@ -411,6 +441,7 @@ Default 0.5 compensates for terminal character cell proportions (height ≈ 2× 
 - Rust 1.75+ (install via [rustup](https://rustup.rs))
 - FFmpeg (for video/audio/HEIC/RAW support)
 - CMake (for some dependencies)
+- On Windows, either Visual Studio Build Tools with the Desktop development with C++ workload, or a MinGW-w64 toolchain with the GNU Rust target
 
 ### Build
 
@@ -418,6 +449,12 @@ Default 0.5 compensates for terminal character cell proportions (height ≈ 2× 
 git clone https://github.com/ruconvert/ruconvert.git
 cd ruconvert
 cargo build --release
+```
+
+If the MSVC linker is unavailable, build with the GNU toolchain instead:
+
+```bash
+cargo +stable-x86_64-pc-windows-gnu build --release
 ```
 
 Binary location: `target/release/ruconvert` (or `ruconvert.exe` on Windows)

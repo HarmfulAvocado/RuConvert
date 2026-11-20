@@ -18,10 +18,7 @@ pub fn convert_media<P: AsRef<Path>, Q: AsRef<Path>>(
         .unwrap_or_default();
 
     let mut cmd = Command::new("ffmpeg");
-    cmd.arg("-y")
-        .arg("-hide_banner")
-        .arg("-i")
-        .arg(in_path);
+    cmd.arg("-y").arg("-hide_banner").arg("-i").arg(in_path);
 
     match out_ext.as_str() {
         "mp3" => {
@@ -39,9 +36,7 @@ pub fn convert_media<P: AsRef<Path>, Q: AsRef<Path>>(
                 .arg("6");
         }
         "wav" => {
-            cmd.arg("-vn")
-                .arg("-c:a")
-                .arg("pcm_s16le");
+            cmd.arg("-vn").arg("-c:a").arg("pcm_s16le");
         }
         "flac" => {
             cmd.arg("-vn")

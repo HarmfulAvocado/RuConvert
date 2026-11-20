@@ -1,19 +1,15 @@
 use anyhow::Result;
-use flate2::write::GzEncoder;
 use flate2::Compression;
+use flate2::write::GzEncoder;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use tar::Builder;
 use walkdir::WalkDir;
-use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
+use zip::write::SimpleFileOptions;
 
-pub fn create_archive<P: AsRef<Path>>(
-    inputs: &[PathBuf],
-    output: P,
-    level: u8,
-) -> Result<()> {
+pub fn create_archive<P: AsRef<Path>>(inputs: &[PathBuf], output: P, level: u8) -> Result<()> {
     let out_path = output.as_ref();
     let ext = out_path
         .extension()
@@ -33,13 +29,13 @@ fn create_zip(inputs: &[PathBuf], output: &Path, level: u8) -> Result<()> {
     let file = File::create(output)?;
     let mut zip = ZipWriter::new(file);
 
-    let comp_method = if level == 0 {
-        zip::CompressionMethod::Stored
+    let options = if level == 0 {
+        SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)
     } else {
-        zip::CompressionMethod::Deflated
+        SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .compression_level(Some(i64::from(level)))
     };
-
-    let options = SimpleFileOptions::default().compression_method(comp_method);
 
     for input in inputs {
         if input.is_file() {
@@ -111,7 +107,10 @@ fn create_tar(inputs: &[PathBuf], output: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn extract_archive<P: AsRef<Path>, Q: AsRef<Path>>(archive_path: P, target_dir: Q) -> Result<()> {
+pub fn extract_archive<P: AsRef<Path>, Q: AsRef<Path>>(
+    archive_path: P,
+    target_dir: Q,
+) -> Result<()> {
     let arch = archive_path.as_ref();
     let dest = target_dir.as_ref();
 

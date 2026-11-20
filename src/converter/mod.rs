@@ -35,7 +35,10 @@ pub fn run_conversion_batch(
     for file in &files {
         let start = Instant::now();
         let orig_size = std::fs::metadata(file).map(|m| m.len()).unwrap_or(0);
-        let file_name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let file_name = file
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
         reporter.inc_item(&file_name);
 
         let out_path = derive_output_path(file, &options.target_format, &options.output_dir);
@@ -82,10 +85,10 @@ pub fn convert_file<P: AsRef<Path>, Q: AsRef<Path>>(
     let in_path = input.as_ref();
     let out_path = output.as_ref();
 
-    if let Some(parent) = out_path.parent() {
-        if !parent.exists() {
-            std::fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = out_path.parent()
+        && !parent.exists()
+    {
+        std::fs::create_dir_all(parent)?;
     }
 
     let in_ext = in_path
@@ -133,14 +136,44 @@ fn derive_output_path(input: &Path, target_format: &str, output_dir: &Option<Pat
 fn is_image_format(ext: &str) -> bool {
     matches!(
         ext,
-        "jpg" | "jpeg" | "png" | "webp" | "avif" | "jfif" | "bmp" | "ico" | "tiff" | "tif" | "svg" | "heic" | "heif" | "cr2" | "nef" | "arw" | "dng" | "raw"
+        "jpg"
+            | "jpeg"
+            | "png"
+            | "webp"
+            | "avif"
+            | "jfif"
+            | "bmp"
+            | "ico"
+            | "tiff"
+            | "tif"
+            | "svg"
+            | "heic"
+            | "heif"
+            | "cr2"
+            | "nef"
+            | "arw"
+            | "dng"
+            | "raw"
     )
 }
 
 fn is_media_format(ext: &str) -> bool {
     matches!(
         ext,
-        "mp4" | "mkv" | "avi" | "mov" | "webm" | "flv" | "wmv" | "mp3" | "wav" | "flac" | "aac" | "ogg" | "m4a" | "opus"
+        "mp4"
+            | "mkv"
+            | "avi"
+            | "mov"
+            | "webm"
+            | "flv"
+            | "wmv"
+            | "mp3"
+            | "wav"
+            | "flac"
+            | "aac"
+            | "ogg"
+            | "m4a"
+            | "opus"
     )
 }
 
