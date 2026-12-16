@@ -35,7 +35,7 @@ Check the [releases page](https://github.com/ruconvert/ruconvert/releases) for m
 ### Build from Source
 
 ```bash
-git clone https://github.com/ruconvert/ruconvert.git
+git clone https://github.com/HarmfulAvocado/ruconvert.git
 cd ruconvert
 cargo build --release
 ./target/release/ruconvert install
@@ -446,7 +446,7 @@ Shell integration is Windows-only. On Linux, use the CLI or your file manager's 
 ### Build
 
 ```bash
-git clone https://github.com/ruconvert/ruconvert.git
+git clone https://github.com/HarmfulAvocado/ruconvert.git
 cd ruconvert
 cargo build --release
 ```
