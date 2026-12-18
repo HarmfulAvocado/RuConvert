@@ -1,7 +1,10 @@
+//! Animated GIF, APNG, and video conversion.
+
 use anyhow::{Context, Result};
 use std::path::Path;
 use std::process::Command;
 
+use crate::batch::extension;
 use crate::types::ConversionOptions;
 
 pub fn convert_animation<P: AsRef<Path>, Q: AsRef<Path>>(
@@ -12,14 +15,8 @@ pub fn convert_animation<P: AsRef<Path>, Q: AsRef<Path>>(
     let in_path = input.as_ref();
     let out_path = output.as_ref();
 
-    let out_ext = out_path
-        .extension()
-        .map(|s| s.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    let in_ext = in_path
-        .extension()
-        .map(|s| s.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
+    let out_ext = extension(out_path);
+    let in_ext = extension(in_path);
 
     let mut cmd = Command::new("ffmpeg");
     cmd.arg("-y").arg("-hide_banner");
@@ -41,11 +38,7 @@ pub fn convert_animation<P: AsRef<Path>, Q: AsRef<Path>>(
             .arg("scale=trunc(iw/2)*2:trunc(ih/2)*2")
             .arg(out_path);
     } else if out_ext == "apng" {
-        cmd.arg("-i")
-            .arg(in_path)
-            .arg("-plays")
-            .arg("0")
-            .arg(out_path);
+        cmd.arg("-i").arg(in_path).arg("-plays").arg("0").arg(out_path);
     } else {
         cmd.arg("-i").arg(in_path).arg(out_path);
     }

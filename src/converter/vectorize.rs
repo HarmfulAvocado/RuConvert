@@ -1,3 +1,5 @@
+//! Raster to SVG vectorization.
+
 use anyhow::{Context, Result};
 use image::GenericImageView;
 use std::fs::File;

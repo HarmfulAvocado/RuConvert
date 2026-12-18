@@ -1,21 +1,17 @@
+//! Audio and video compression.
+
 use anyhow::{Context, Result};
 use std::path::Path;
 use std::process::Command;
 
+use crate::batch::extension;
 use crate::types::CompressionOptions;
 
-pub fn compress_media<P: AsRef<Path>, Q: AsRef<Path>>(
-    input: P,
-    output: Q,
-    options: &CompressionOptions,
-) -> Result<()> {
+pub fn compress_media<P: AsRef<Path>, Q: AsRef<Path>>(input: P, output: Q, options: &CompressionOptions) -> Result<()> {
     let in_path = input.as_ref();
     let out_path = output.as_ref();
 
-    let ext = in_path
-        .extension()
-        .map(|s| s.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
+    let ext = extension(in_path);
 
     let mut cmd = Command::new("ffmpeg");
     cmd.arg("-y").arg("-hide_banner").arg("-i").arg(in_path);
@@ -40,10 +36,7 @@ pub fn compress_media<P: AsRef<Path>, Q: AsRef<Path>>(
         }
         "flac" => {
             let flac_level = (options.level.clamp(1, 9) - 1).to_string();
-            cmd.arg("-c:a")
-                .arg("flac")
-                .arg("-compression_level")
-                .arg(flac_level);
+            cmd.arg("-c:a").arg("flac").arg("-compression_level").arg(flac_level);
         }
         "aac" | "m4a" => {
             let bitrate = match options.level {

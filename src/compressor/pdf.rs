@@ -1,3 +1,5 @@
+//! PDF stream recompression.
+
 use anyhow::{Context, Result};
 use lopdf::{Document, Object, Stream};
 use std::fs::File;
@@ -6,11 +8,7 @@ use std::path::Path;
 
 use crate::types::CompressionOptions;
 
-pub fn compress_pdf<P: AsRef<Path>, Q: AsRef<Path>>(
-    input: P,
-    output: Q,
-    _options: &CompressionOptions,
-) -> Result<()> {
+pub fn compress_pdf<P: AsRef<Path>, Q: AsRef<Path>>(input: P, output: Q, _options: &CompressionOptions) -> Result<()> {
     let in_path = input.as_ref();
     let out_path = output.as_ref();
 
@@ -47,9 +45,7 @@ fn compress_stream(stream: &mut Stream) {
             && (compressed.len() < stream.content.len() || stream.content.is_empty())
         {
             stream.set_content(compressed);
-            stream
-                .dict
-                .set("Filter", Object::Name(b"FlateDecode".to_vec()));
+            stream.dict.set("Filter", Object::Name(b"FlateDecode".to_vec()));
         }
     }
 }

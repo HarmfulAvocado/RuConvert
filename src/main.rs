@@ -1,4 +1,5 @@
 pub mod ascii;
+pub mod batch;
 pub mod checksum;
 pub mod compressor;
 pub mod context_menu;
@@ -7,7 +8,6 @@ pub mod formats;
 pub mod inspector;
 pub mod installer;
 pub mod progress;
-pub mod tui;
 pub mod types;
 
 use anyhow::Result;
@@ -23,17 +23,13 @@ use crate::converter::run_conversion_batch;
 use crate::inspector::inspect_file;
 use crate::installer::InstallOptions;
 use crate::progress::ProgressReporter;
-use crate::types::{
-    AsciiCharset, AsciiOptions, ChecksumAlgorithm, CompressionOptions, ConversionOptions,
-};
+use crate::types::{AsciiCharset, AsciiOptions, ChecksumAlgorithm, CompressionOptions, ConversionOptions};
 
 #[derive(Parser, Debug)]
 #[command(name = "ruconvert")]
 #[command(author = "Ruconvert Contributors")]
 #[command(version = "0.1.0")]
-#[command(
-    about = "High-performance, memory-safe offline file converter, compressor, and ASCII renderer"
-)]
+#[command(about = "High-performance, memory-safe offline file converter, compressor, and ASCII renderer")]
 struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
@@ -61,11 +57,7 @@ enum Commands {
         )]
         quality: u8,
 
-        #[arg(
-            short = 'o',
-            long = "output-dir",
-            help = "Optional target output directory"
-        )]
+        #[arg(short = 'o', long = "output-dir", help = "Optional target output directory")]
         output_dir: Option<PathBuf>,
 
         #[arg(
@@ -81,27 +73,13 @@ enum Commands {
         #[arg(required = true, help = "Input file(s) or directories")]
         inputs: Vec<PathBuf>,
 
-        #[arg(
-            short = 'l',
-            long = "level",
-            default_value_t = 6,
-            help = "Compression level (1-9)"
-        )]
+        #[arg(short = 'l', long = "level", default_value_t = 6, help = "Compression level (1-9)")]
         level: u8,
 
-        #[arg(
-            short = 'q',
-            long = "quality",
-            default_value_t = 80,
-            help = "Quality factor (1-100)"
-        )]
+        #[arg(short = 'q', long = "quality", default_value_t = 80, help = "Quality factor (1-100)")]
         quality: u8,
 
-        #[arg(
-            short = 'o',
-            long = "output-dir",
-            help = "Optional target output directory"
-        )]
+        #[arg(short = 'o', long = "output-dir", help = "Optional target output directory")]
         output_dir: Option<PathBuf>,
 
         #[arg(
@@ -152,37 +130,35 @@ enum Commands {
         algo: CliChecksumAlgo,
     },
 
-    Tui,
-
     Install {
-        #[arg(
-            short = 'd',
-            long = "dir",
-            help = "Install directory (default: user bin directory)"
-        )]
+        #[arg(short = 'd', long = "dir", help = "Install directory (default: user bin directory)")]
         dir: Option<PathBuf>,
 
-        #[arg(
-            long = "dry-run",
-            help = "Show what would happen without writing anything"
-        )]
+        #[arg(long = "dry-run", help = "Show what would happen without writing anything")]
         dry_run: bool,
     },
 
+    Uninstall {
+        #[arg(short = 'd', long = "dir", help = "Install directory (default: user bin directory)")]
+        dir: Option<PathBuf>,
+
+        #[arg(long = "dry-run", help = "Show what would happen without writing anything")]
+        dry_run: bool,
+    },
+
+    #[cfg(windows)]
     #[command(name = "context-menu")]
     ContextMenu {
-        #[arg(
-            value_enum,
-            help = "Install or remove the Explorer context menu (Windows only)"
-        )]
+        #[arg(value_enum, help = "Install or uninstall the Explorer context menu")]
         action: ContextAction,
     },
 }
 
+#[cfg(windows)]
 #[derive(ValueEnum, Clone, Copy, Debug)]
 enum ContextAction {
     Install,
-    Remove,
+    Uninstall,
 }
 
 #[derive(ValueEnum, Clone, Copy, Debug)]
@@ -238,10 +214,7 @@ fn calculate_total_bytes(paths: &[PathBuf]) -> (u64, u64) {
             count += 1;
             bytes += std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         } else if path.is_dir() {
-            for entry in walkdir::WalkDir::new(path)
-                .into_iter()
-                .filter_map(|e| e.ok())
-            {
+            for entry in walkdir::WalkDir::new(path).into_iter().filter_map(|e| e.ok()) {
                 if entry.file_type().is_file() {
                     count += 1;
                     bytes += entry.metadata().map(|m| m.len()).unwrap_or(0);
@@ -256,17 +229,21 @@ fn calculate_total_bytes(paths: &[PathBuf]) -> (u64, u64) {
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
-    match cli.command {
-        None | Some(Commands::Tui) => {
-            tui::run_tui()?;
-        }
-        Some(Commands::Convert {
+    let Some(command) = cli.command else {
+        use clap::CommandFactory;
+        Cli::command().print_help()?;
+        println!();
+        return Ok(());
+    };
+
+    match command {
+        Commands::Convert {
             inputs,
             format,
             quality,
             output_dir,
-            overwrite,
-        }) => {
+            overwrite: _,
+        } => {
             let (count, total_bytes) = calculate_total_bytes(&inputs);
             if count == 0 {
                 eprintln!("{}", "No input files found.".red().bold());
@@ -278,7 +255,6 @@ fn main() -> Result<()> {
                 target_format: format,
                 quality,
                 output_dir,
-                overwrite,
             };
 
             let results = run_conversion_batch(&inputs, &options, &reporter);
@@ -289,11 +265,7 @@ fn main() -> Result<()> {
 
             println!("\n{}", "--- Conversion Summary ---".cyan().bold());
             for r in results {
-                let fname = r
-                    .input_path
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy();
+                let fname = r.input_path.file_name().unwrap_or_default().to_string_lossy();
                 if r.success {
                     successful += 1;
                     let out_name = r
@@ -319,13 +291,13 @@ fn main() -> Result<()> {
             );
         }
 
-        Some(Commands::Compress {
+        Commands::Compress {
             inputs,
             level,
             quality,
             output_dir,
             archive,
-        }) => {
+        } => {
             if let Some(archive_out) = archive {
                 println!(
                     "Archiving {} items into {} (Compression Level: {})...",
@@ -355,7 +327,6 @@ fn main() -> Result<()> {
                 level,
                 quality,
                 output_dir,
-                overwrite: true,
             };
 
             let results = run_compression_batch(&inputs, &options, &reporter);
@@ -366,11 +337,7 @@ fn main() -> Result<()> {
 
             println!("\n{}", "--- Compression Summary ---".cyan().bold());
             for r in results {
-                let fname = r
-                    .input_path
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy();
+                let fname = r.input_path.file_name().unwrap_or_default().to_string_lossy();
                 if r.success {
                     successful += 1;
                     let orig_kb = r.original_size as f64 / 1024.0;
@@ -399,14 +366,14 @@ fn main() -> Result<()> {
             );
         }
 
-        Some(Commands::Ascii {
+        Commands::Ascii {
             input,
             width,
             charset,
             no_color,
             invert,
             export,
-        }) => {
+        } => {
             let options = AsciiOptions {
                 width,
                 charset: charset.into(),
@@ -420,15 +387,11 @@ fn main() -> Result<()> {
             print!("{}", out.text);
 
             if let Some(exp) = export {
-                println!(
-                    "\n{} ASCII art exported to {}",
-                    "[OK]".green().bold(),
-                    exp.display()
-                );
+                println!("\n{} ASCII art exported to {}", "[OK]".green().bold(), exp.display());
             }
         }
 
-        Some(Commands::Inspect { inputs, json }) => {
+        Commands::Inspect { inputs, json } => {
             let mut metadata_list = Vec::new();
             for path in &inputs {
                 match inspect_file(path) {
@@ -439,11 +402,7 @@ fn main() -> Result<()> {
                             println!("{}", "=".repeat(60).cyan());
                             println!("File: {}", meta.file_name.bold());
                             println!("Path: {}", meta.file_path);
-                            println!(
-                                "Size: {} ({} bytes)",
-                                meta.human_size.green(),
-                                meta.file_size_bytes
-                            );
+                            println!("Size: {} ({} bytes)", meta.human_size.green(), meta.file_size_bytes);
                             println!("Extension: {}", meta.extension);
                             println!("MIME: {}", meta.mime_type.yellow());
                             if let Some(ref img) = meta.image_info {
@@ -473,12 +432,7 @@ fn main() -> Result<()> {
                         }
                     }
                     Err(e) => {
-                        eprintln!(
-                            "{} Failed to inspect {}: {}",
-                            "[FAIL]".red().bold(),
-                            path.display(),
-                            e
-                        );
+                        eprintln!("{} Failed to inspect {}: {}", "[FAIL]".red().bold(), path.display(), e);
                     }
                 }
             }
@@ -488,16 +442,12 @@ fn main() -> Result<()> {
             }
         }
 
-        Some(Commands::Checksum { inputs, algo }) => {
+        Commands::Checksum { inputs, algo } => {
             let algorithm: ChecksumAlgorithm = algo.into();
             let (count, total_bytes) = calculate_total_bytes(&inputs);
             let reporter = ProgressReporter::new_cli(count, total_bytes, "Hashing files");
 
-            println!(
-                "\n{} ({:?}):",
-                "Calculating Checksums".cyan().bold(),
-                algorithm
-            );
+            println!("\n{} ({:?}):", "Calculating Checksums".cyan().bold(), algorithm);
             for path in &inputs {
                 if path.is_file() {
                     let fname = path.file_name().unwrap_or_default().to_string_lossy();
@@ -515,7 +465,7 @@ fn main() -> Result<()> {
             reporter.finish("Hashing complete.\n");
         }
 
-        Some(Commands::Install { dir, dry_run }) => {
+        Commands::Install { dir, dry_run } => {
             let report = installer::install(&InstallOptions { dir, dry_run })?;
 
             let prefix = if dry_run {
@@ -566,6 +516,17 @@ fn main() -> Result<()> {
                 );
             }
 
+            if cfg!(windows) && !dry_run {
+                match context_menu::install_with(&report.binary_path) {
+                    Ok(()) => {}
+                    Err(error) => println!(
+                        "  {} Context menu was not installed: {}",
+                        "[WARN]".yellow().bold(),
+                        error
+                    ),
+                }
+            }
+
             if installer::is_debug_artifact(&report.source_binary) && !dry_run {
                 println!(
                     "  {} Installed a debug build - rebuild with 'cargo build --release' and run again for an optimized binary",
@@ -576,9 +537,51 @@ fn main() -> Result<()> {
             println!("\nRun 'ruconvert' from a new terminal session.\n");
         }
 
-        Some(Commands::ContextMenu { action }) => match action {
+        Commands::Uninstall { dir, dry_run } => {
+            let report = installer::uninstall(&InstallOptions { dir, dry_run })?;
+
+            let prefix = if dry_run {
+                "[DRY RUN]".yellow().bold()
+            } else {
+                "[OK]".green().bold()
+            };
+
+            println!("\n{}", "--- Uninstall ---".cyan().bold());
+            println!("  Install dir: {}", report.install_dir.display());
+            if report.binary_removed {
+                if dry_run {
+                    println!("  {} Would remove {}", prefix, report.binary_path.display());
+                } else {
+                    println!("  {} Removed {}", prefix, report.binary_path.display());
+                }
+            } else {
+                println!("  {} {} not found", prefix, report.binary_path.display());
+            }
+
+            if report.path_updated {
+                if dry_run {
+                    println!("  {} Would remove PATH entry ({})", prefix, report.path_persisted_in);
+                } else {
+                    println!("  {} Removed PATH entry ({})", prefix, report.path_persisted_in);
+                }
+            } else {
+                println!("  {} PATH entry not present ({})", prefix, report.path_persisted_in);
+            }
+
+            if cfg!(windows) && !dry_run {
+                match context_menu::uninstall() {
+                    Ok(()) => {}
+                    Err(error) => println!("  {} Context menu was not removed: {}", "[WARN]".yellow().bold(), error),
+                }
+            }
+
+            println!();
+        }
+
+        #[cfg(windows)]
+        Commands::ContextMenu { action } => match action {
             ContextAction::Install => context_menu::install()?,
-            ContextAction::Remove => context_menu::remove()?,
+            ContextAction::Uninstall => context_menu::uninstall()?,
         },
     }
 

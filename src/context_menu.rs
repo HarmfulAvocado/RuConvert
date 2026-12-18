@@ -1,7 +1,10 @@
+//! Windows Explorer context menu integration.
+
 use anyhow::Result;
+use std::path::Path;
 
 #[cfg(windows)]
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 #[cfg(windows)]
 use std::process::Command;
 
@@ -9,9 +12,6 @@ use std::process::Command;
 use crate::formats::{all_families, compressible, conversion_targets};
 #[cfg(windows)]
 use crate::installer::default_install_dir;
-
-#[cfg(not(windows))]
-use crate::formats::{all_families, compressible};
 
 #[cfg(windows)]
 const LAUNCHER_NAME: &str = "ruconvert-menu.vbs";
@@ -21,25 +21,27 @@ const REG_ROOT: &str = r"HKCU\Software\Classes\SystemFileAssociations";
 
 #[cfg(windows)]
 pub fn install() -> Result<()> {
-    let binary = menu_binary()?;
-    let launcher = write_launcher(&binary)?;
+    let binary = std::env::current_exe()?;
+    install_with(&binary)
+}
+
+#[cfg(windows)]
+pub fn install_with(binary: &Path) -> Result<()> {
+    let launcher = write_launcher(binary)?;
     let binary_text = binary.display().to_string();
 
     let mut registered = 0usize;
     for family in all_families() {
         for ext in family.extensions {
             let key = format!(r"{REG_ROOT}\.{ext}\shell\RuConvert");
-            reg_add(&key, None, "RuConvert")?;
+            reg_clear_default(&key)?;
             reg_add(&key, Some("MUIVerb"), "RuConvert")?;
             reg_add(&key, Some("Icon"), &binary_text)?;
             reg_add(&key, Some("SubCommands"), "")?;
 
             if compressible(ext) {
                 let compress_key = format!(r"{key}\shell\compress");
-                let command = format!(
-                    "wscript.exe //B //Nologo \"{}\" compress \"%1\"",
-                    launcher.display()
-                );
+                let command = format!("wscript.exe //B //Nologo \"{}\" compress \"%1\"", launcher.display());
                 reg_add(&compress_key, None, "Compress")?;
                 reg_add(&format!(r"{compress_key}\command"), None, &command)?;
             }
@@ -47,7 +49,7 @@ pub fn install() -> Result<()> {
             let targets = conversion_targets(ext);
             if !targets.is_empty() {
                 let convert_key = format!(r"{key}\shell\convert");
-                reg_add(&convert_key, None, "Convert to")?;
+                reg_clear_default(&convert_key)?;
                 reg_add(&convert_key, Some("MUIVerb"), "Convert to (max quality)")?;
                 reg_add(&convert_key, Some("SubCommands"), "")?;
 
@@ -76,32 +78,16 @@ pub fn install() -> Result<()> {
 
 #[cfg(not(windows))]
 pub fn install() -> Result<()> {
-    println!("Explorer context menu integration is Windows-only.");
-    println!("On Linux, context menus are provided by the desktop file manager:");
-    println!("  - Nautilus: ~/.local/share/nautilus/scripts");
-    println!("  - Dolphin:  ~/.local/share/kio/servicemenus");
-    println!("  - Thunar:   custom actions");
-    println!("Use the CLI instead, for example:");
-    println!("  ruconvert convert <file> -f <format>");
-    println!("  ruconvert compress <file>");
+    anyhow::bail!("Context menu integration is only supported on Windows.")
+}
 
-    let mut compressible_extensions = Vec::new();
-    for family in all_families() {
-        for ext in family.extensions {
-            if compressible(ext) {
-                compressible_extensions.push(*ext);
-            }
-        }
-    }
-    println!(
-        "Compression is supported for: {}",
-        compressible_extensions.join(", ")
-    );
-    Ok(())
+#[cfg(not(windows))]
+pub fn install_with(_binary: &Path) -> Result<()> {
+    anyhow::bail!("Context menu integration is only supported on Windows.")
 }
 
 #[cfg(windows)]
-pub fn remove() -> Result<()> {
+pub fn uninstall() -> Result<()> {
     let mut removed = 0usize;
     for family in all_families() {
         for ext in family.extensions {
@@ -122,14 +108,8 @@ pub fn remove() -> Result<()> {
 }
 
 #[cfg(not(windows))]
-pub fn remove() -> Result<()> {
-    println!("Explorer context menu integration is Windows-only. Nothing to remove.");
-    Ok(())
-}
-
-#[cfg(windows)]
-fn menu_binary() -> Result<PathBuf> {
-    Ok(std::env::current_exe()?)
+pub fn uninstall() -> Result<()> {
+    anyhow::bail!("Context menu integration is only supported on Windows.")
 }
 
 #[cfg(windows)]
@@ -188,12 +168,7 @@ fn reg_add(key: &str, name: Option<&str>, value: &str) -> Result<()> {
             command.arg("/ve");
         }
     }
-    command
-        .arg("/t")
-        .arg("REG_SZ")
-        .arg("/d")
-        .arg(value)
-        .arg("/f");
+    command.arg("/t").arg("REG_SZ").arg("/d").arg(value).arg("/f");
 
     let output = command.output()?;
     if !output.status.success() {
@@ -204,22 +179,43 @@ fn reg_add(key: &str, name: Option<&str>, value: &str) -> Result<()> {
 }
 
 #[cfg(windows)]
+fn reg_output_text(output: &std::process::Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+#[cfg(windows)]
+fn reg_clear_default(key: &str) -> Result<()> {
+    // a cascade menu must not set its default value
+    let output = Command::new("reg").args(["delete", key, "/ve", "/f"]).output()?;
+    if output.status.success() {
+        return Ok(());
+    }
+
+    let text = reg_output_text(&output);
+    // value or key absent on first run
+    if text.to_lowercase().contains("unable to find") {
+        return Ok(());
+    }
+
+    anyhow::bail!("reg.exe failed to clear default value for {key}: {}", text.trim());
+}
+
+#[cfg(windows)]
 fn reg_delete(key: &str) -> Result<bool> {
     let output = Command::new("reg").args(["delete", key, "/f"]).output()?;
     if output.status.success() {
         return Ok(true);
     }
 
-    let combined = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    )
-    .to_lowercase();
+    let text = reg_output_text(&output);
     // key missing on first run
-    if combined.contains("unable to find") {
+    if text.to_lowercase().contains("unable to find") {
         return Ok(false);
     }
 
-    anyhow::bail!("reg.exe failed to delete {key}: {}", combined.trim());
+    anyhow::bail!("reg.exe failed to delete {key}: {}", text.trim());
 }

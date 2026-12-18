@@ -1,14 +1,12 @@
+//! GIF compression via ffmpeg.
+
 use anyhow::{Context, Result};
 use std::path::Path;
 use std::process::Command;
 
 use crate::types::CompressionOptions;
 
-pub fn compress_gif<P: AsRef<Path>, Q: AsRef<Path>>(
-    input: P,
-    output: Q,
-    options: &CompressionOptions,
-) -> Result<()> {
+pub fn compress_gif<P: AsRef<Path>, Q: AsRef<Path>>(input: P, output: Q, options: &CompressionOptions) -> Result<()> {
     let in_path = input.as_ref();
     let out_path = output.as_ref();
 

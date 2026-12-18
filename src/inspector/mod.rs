@@ -1,19 +1,23 @@
+//! File metadata inspection.
+
 use anyhow::Result;
 use lopdf::Document as PdfDoc;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::fs::File;
 use std::path::Path;
 use std::process::Command;
 use zip::ZipArchive;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+use crate::batch::extension;
+
+#[derive(Debug, Clone, Serialize)]
 pub struct MediaStreamInfo {
     pub stream_type: String,
     pub codec: String,
     pub details: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct FileMetadata {
     pub file_name: String,
     pub file_path: String,
@@ -53,12 +57,9 @@ pub fn inspect_file<P: AsRef<Path>>(path: P) -> Result<FileMetadata> {
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_default();
-    let extension = p
-        .extension()
-        .map(|s| s.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
+    let ext = extension(p);
 
-    let mime_type = match extension.as_str() {
+    let mime_type = match ext.as_str() {
         "jpg" | "jpeg" | "jfif" => "image/jpeg",
         "png" => "image/png",
         "webp" => "image/webp",
@@ -89,57 +90,41 @@ pub fn inspect_file<P: AsRef<Path>>(path: P) -> Result<FileMetadata> {
     }
     .to_string();
 
-    let image_info = if let Ok(reader) = image::ImageReader::open(p) {
-        if let Ok(dimensions) = reader.into_dimensions() {
-            Some(format!(
+    let image_info = image::ImageReader::open(p)
+        .ok()
+        .and_then(|reader| reader.into_dimensions().ok())
+        .map(|(width, height)| {
+            format!(
                 "Width: {} px, Height: {} px, Aspect: {:.2}:1",
-                dimensions.0,
-                dimensions.1,
-                dimensions.0 as f32 / dimensions.1.max(1) as f32
-            ))
-        } else {
-            None
-        }
-    } else {
-        None
-    };
+                width,
+                height,
+                width as f32 / height.max(1) as f32
+            )
+        });
 
-    let pdf_info = if extension == "pdf" {
-        if let Ok(doc) = PdfDoc::load(p) {
-            let pages = doc.get_pages().len();
-            let version = doc.version.clone();
-            Some(format!("PDF Version: {}, Pages: {}", version, pages))
-        } else {
-            None
-        }
-    } else {
-        None
-    };
+    let pdf_info = (ext == "pdf")
+        .then(|| PdfDoc::load(p).ok())
+        .flatten()
+        .map(|doc| format!("PDF Version: {}, Pages: {}", doc.version, doc.get_pages().len()));
 
-    let archive_info = if extension == "zip" || extension == "epub" || extension == "docx" {
-        if let Ok(file) = File::open(p) {
-            if let Ok(mut archive) = ZipArchive::new(file) {
-                let count = archive.len();
-                let mut total_uncompressed = 0u64;
-                for i in 0..count {
-                    if let Ok(entry) = archive.by_index(i) {
-                        total_uncompressed += entry.size();
-                    }
+    let archive_info = matches!(ext.as_str(), "zip" | "epub" | "docx")
+        .then(|| File::open(p).ok())
+        .flatten()
+        .and_then(|file| ZipArchive::new(file).ok())
+        .map(|mut archive| {
+            let entries = archive.len();
+            let mut total_uncompressed = 0u64;
+            for index in 0..entries {
+                if let Ok(entry) = archive.by_index(index) {
+                    total_uncompressed += entry.size();
                 }
-                Some(format!(
-                    "Entries: {}, Uncompressed: {}",
-                    count,
-                    format_bytes(total_uncompressed)
-                ))
-            } else {
-                None
             }
-        } else {
-            None
-        }
-    } else {
-        None
-    };
+            format!(
+                "Entries: {}, Uncompressed: {}",
+                entries,
+                format_bytes(total_uncompressed)
+            )
+        });
 
     let (media_streams, media_duration) = probe_multimedia(p);
 
@@ -148,7 +133,7 @@ pub fn inspect_file<P: AsRef<Path>>(path: P) -> Result<FileMetadata> {
         file_path: p.to_string_lossy().to_string(),
         file_size_bytes,
         human_size,
-        extension,
+        extension: ext,
         mime_type,
         image_info,
         pdf_info,
@@ -159,51 +144,38 @@ pub fn inspect_file<P: AsRef<Path>>(path: P) -> Result<FileMetadata> {
 }
 
 fn probe_multimedia(path: &Path) -> (Vec<MediaStreamInfo>, Option<String>) {
-    let output = Command::new("ffmpeg")
-        .arg("-hide_banner")
-        .arg("-i")
-        .arg(path)
-        .output();
+    let Ok(output) = Command::new("ffmpeg").arg("-hide_banner").arg("-i").arg(path).output() else {
+        return (Vec::new(), None);
+    };
 
+    let stderr = String::from_utf8_lossy(&output.stderr);
     let mut streams = Vec::new();
     let mut duration = None;
 
-    if let Ok(out) = output {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        for line in stderr.lines() {
-            let trimmed = line.trim();
-            if trimmed.starts_with("Duration:") {
-                if let Some(dur_part) = trimmed.split(',').next() {
-                    duration = Some(dur_part.replace("Duration:", "").trim().to_string());
-                }
-            } else if trimmed.starts_with("Stream #") {
-                let parts: Vec<&str> = trimmed.splitn(3, ':').collect();
-                if parts.len() >= 3 {
-                    let stream_desc = parts[2].trim();
-                    let stream_type = if stream_desc.to_lowercase().contains("video") {
-                        "Video".to_string()
-                    } else if stream_desc.to_lowercase().contains("audio") {
-                        "Audio".to_string()
-                    } else if stream_desc.to_lowercase().contains("subtitle") {
-                        "Subtitle".to_string()
-                    } else {
-                        "Data".to_string()
-                    };
+    for line in stderr.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("Duration:") {
+            duration = Some(rest.split(',').next().unwrap_or_default().trim().to_string());
+        } else if trimmed.starts_with("Stream #")
+            && let Some(stream_desc) = trimmed.splitn(3, ':').nth(2).map(str::trim)
+        {
+            let lower = stream_desc.to_lowercase();
+            let stream_type = if lower.contains("video") {
+                "Video"
+            } else if lower.contains("audio") {
+                "Audio"
+            } else if lower.contains("subtitle") {
+                "Subtitle"
+            } else {
+                "Data"
+            };
 
-                    let codec_part = stream_desc
-                        .split(',')
-                        .next()
-                        .unwrap_or(stream_desc)
-                        .trim()
-                        .to_string();
-
-                    streams.push(MediaStreamInfo {
-                        stream_type,
-                        codec: codec_part,
-                        details: stream_desc.to_string(),
-                    });
-                }
-            }
+            let codec = stream_desc.split(',').next().unwrap_or(stream_desc).trim().to_string();
+            streams.push(MediaStreamInfo {
+                stream_type: stream_type.to_string(),
+                codec,
+                details: stream_desc.to_string(),
+            });
         }
     }
 

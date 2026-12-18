@@ -1,20 +1,21 @@
+//! Create and extract zip, tar, and tar.gz archives.
+
 use anyhow::Result;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use tar::Builder;
 use walkdir::WalkDir;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
+use crate::batch::extension;
+
 pub fn create_archive<P: AsRef<Path>>(inputs: &[PathBuf], output: P, level: u8) -> Result<()> {
     let out_path = output.as_ref();
-    let ext = out_path
-        .extension()
-        .map(|s| s.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
+    let ext = extension(out_path);
 
     if out_path.to_string_lossy().ends_with(".tar.gz") || ext == "tgz" {
         create_tar_gz(inputs, out_path, level)
@@ -41,10 +42,7 @@ fn create_zip(inputs: &[PathBuf], output: &Path, level: u8) -> Result<()> {
         if input.is_file() {
             let name = input.file_name().unwrap_or_default().to_string_lossy();
             zip.start_file(name, options)?;
-            let mut f = File::open(input)?;
-            let mut buf = Vec::new();
-            f.read_to_end(&mut buf)?;
-            zip.write_all(&buf)?;
+            std::io::copy(&mut File::open(input)?, &mut zip)?;
         } else if input.is_dir() {
             let prefix = input.parent().unwrap_or(input);
             for entry in WalkDir::new(input).into_iter().filter_map(|e| e.ok()) {
@@ -54,10 +52,7 @@ fn create_zip(inputs: &[PathBuf], output: &Path, level: u8) -> Result<()> {
 
                 if entry.file_type().is_file() {
                     zip.start_file(&rel_str, options)?;
-                    let mut f = File::open(path)?;
-                    let mut buf = Vec::new();
-                    f.read_to_end(&mut buf)?;
-                    zip.write_all(&buf)?;
+                    std::io::copy(&mut File::open(path)?, &mut zip)?;
                 } else if entry.file_type().is_dir() && !rel_str.is_empty() {
                     zip.add_directory(&rel_str, options)?;
                 }
@@ -69,23 +64,27 @@ fn create_zip(inputs: &[PathBuf], output: &Path, level: u8) -> Result<()> {
     Ok(())
 }
 
-fn create_tar_gz(inputs: &[PathBuf], output: &Path, level: u8) -> Result<()> {
-    let file = File::create(output)?;
-    let comp = Compression::new(level.clamp(0, 9) as u32);
-    let enc = GzEncoder::new(file, comp);
-    let mut tar = Builder::new(enc);
-
+fn append_inputs<W: Write>(inputs: &[PathBuf], tar: &mut Builder<W>) -> Result<()> {
     for input in inputs {
         let name = input.file_name().unwrap_or_default().to_string_lossy();
         if input.is_file() {
-            let mut f = File::open(input)?;
-            tar.append_file(&*name, &mut f)?;
+            let mut file = File::open(input)?;
+            tar.append_file(&*name, &mut file)?;
         } else if input.is_dir() {
             tar.append_dir_all(&*name, input)?;
         }
     }
+    Ok(())
+}
 
+fn create_tar_gz(inputs: &[PathBuf], output: &Path, level: u8) -> Result<()> {
+    let file = File::create(output)?;
+    let enc = GzEncoder::new(file, Compression::new(level.clamp(0, 9) as u32));
+    let mut tar = Builder::new(enc);
+
+    append_inputs(inputs, &mut tar)?;
     tar.finish()?;
+    tar.into_inner()?.finish()?;
     Ok(())
 }
 
@@ -93,24 +92,12 @@ fn create_tar(inputs: &[PathBuf], output: &Path) -> Result<()> {
     let file = File::create(output)?;
     let mut tar = Builder::new(file);
 
-    for input in inputs {
-        let name = input.file_name().unwrap_or_default().to_string_lossy();
-        if input.is_file() {
-            let mut f = File::open(input)?;
-            tar.append_file(&*name, &mut f)?;
-        } else if input.is_dir() {
-            tar.append_dir_all(&*name, input)?;
-        }
-    }
-
+    append_inputs(inputs, &mut tar)?;
     tar.finish()?;
     Ok(())
 }
 
-pub fn extract_archive<P: AsRef<Path>, Q: AsRef<Path>>(
-    archive_path: P,
-    target_dir: Q,
-) -> Result<()> {
+pub fn extract_archive<P: AsRef<Path>, Q: AsRef<Path>>(archive_path: P, target_dir: Q) -> Result<()> {
     let arch = archive_path.as_ref();
     let dest = target_dir.as_ref();
 
@@ -118,10 +105,7 @@ pub fn extract_archive<P: AsRef<Path>, Q: AsRef<Path>>(
         std::fs::create_dir_all(dest)?;
     }
 
-    let ext = arch
-        .extension()
-        .map(|s| s.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
+    let ext = extension(arch);
 
     if arch.to_string_lossy().ends_with(".tar.gz") || ext == "tgz" {
         let file = File::open(arch)?;

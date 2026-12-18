@@ -1,3 +1,5 @@
+//! Supported format families and their conversion targets.
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ConversionTarget {
     pub format: &'static str,
@@ -15,126 +17,106 @@ const fn target(format: &'static str, label: &'static str) -> ConversionTarget {
     ConversionTarget { format, label }
 }
 
+const PNG_LOSSLESS: ConversionTarget = target("png", "PNG (lossless)");
+const PNG: ConversionTarget = target("png", "PNG");
+const JPEG: ConversionTarget = target("jpg", "JPEG");
+const JPG_FIRST_PAGE: ConversionTarget = target("jpg", "JPG (first page)");
+const WEBP: ConversionTarget = target("webp", "WebP");
+const BMP: ConversionTarget = target("bmp", "BMP");
+const TIFF: ConversionTarget = target("tiff", "TIFF");
+const ICO: ConversionTarget = target("ico", "ICO");
+const SVG: ConversionTarget = target("svg", "SVG (vectorized)");
+const PDF: ConversionTarget = target("pdf", "PDF");
+const MP4: ConversionTarget = target("mp4", "MP4 (H.264)");
+const MKV: ConversionTarget = target("mkv", "MKV");
+const MOV: ConversionTarget = target("mov", "MOV");
+const AVI: ConversionTarget = target("avi", "AVI");
+const WEBM: ConversionTarget = target("webm", "WebM");
+const GIF: ConversionTarget = target("gif", "GIF");
+const MP3_AUDIO: ConversionTarget = target("mp3", "MP3 audio");
+const MP3: ConversionTarget = target("mp3", "MP3");
+const WAV: ConversionTarget = target("wav", "WAV");
+const FLAC: ConversionTarget = target("flac", "FLAC");
+const OGG: ConversionTarget = target("ogg", "OGG");
+const AAC: ConversionTarget = target("aac", "AAC");
+const M4A: ConversionTarget = target("m4a", "M4A");
+const MP4_VIDEO: ConversionTarget = target("mp4", "MP4 video");
+const APNG: ConversionTarget = target("apng", "Animated PNG");
+const DOCX: ConversionTarget = target("docx", "DOCX");
+const EPUB: ConversionTarget = target("epub", "EPUB");
+
+const IMAGE_TARGETS: &[ConversionTarget] = &[PNG_LOSSLESS, JPEG, WEBP, BMP, TIFF, ICO, SVG, PDF];
+const BMP_TARGETS: &[ConversionTarget] = &[PNG_LOSSLESS, JPEG, WEBP, BMP, TIFF, SVG];
+const AVIF_TARGETS: &[ConversionTarget] = &[PNG_LOSSLESS, JPEG, WEBP];
+const HEIC_TARGETS: &[ConversionTarget] = &[JPEG, PNG_LOSSLESS, WEBP, PDF];
+const SVG_TARGETS: &[ConversionTarget] = &[PNG, JPEG, WEBP];
+const VIDEO_TARGETS: &[ConversionTarget] = &[MP4, MKV, MOV, AVI, WEBM, GIF, MP3_AUDIO];
+const LEGACY_VIDEO_TARGETS: &[ConversionTarget] = &[MP4, MKV, MOV, AVI, GIF, MP3_AUDIO];
+const AUDIO_TARGETS: &[ConversionTarget] = &[MP3, WAV, FLAC, OGG, AAC, M4A];
+const LEGACY_AUDIO_TARGETS: &[ConversionTarget] = &[MP3, WAV, FLAC, AAC, M4A];
+const GIF_TARGETS: &[ConversionTarget] = &[MP4_VIDEO, APNG];
+const DOCUMENT_TARGETS: &[ConversionTarget] = &[PDF];
+const PDF_TARGETS: &[ConversionTarget] = &[DOCX, EPUB, JPG_FIRST_PAGE];
+
 pub static FAMILIES: &[FormatFamily] = &[
     FormatFamily {
         extensions: &["jpg", "png", "webp"],
-        targets: &[
-            target("png", "PNG (lossless)"),
-            target("jpg", "JPEG"),
-            target("webp", "WebP"),
-            target("bmp", "BMP"),
-            target("tiff", "TIFF"),
-            target("ico", "ICO"),
-            target("svg", "SVG (vectorized)"),
-            target("pdf", "PDF"),
-        ],
+        targets: IMAGE_TARGETS,
         compressible: true,
     },
     FormatFamily {
         extensions: &["bmp", "tiff", "ico"],
-        targets: &[
-            target("png", "PNG (lossless)"),
-            target("jpg", "JPEG"),
-            target("webp", "WebP"),
-            target("bmp", "BMP"),
-            target("tiff", "TIFF"),
-            target("svg", "SVG (vectorized)"),
-        ],
+        targets: BMP_TARGETS,
         compressible: false,
     },
     FormatFamily {
         extensions: &["avif"],
-        targets: &[
-            target("png", "PNG (lossless)"),
-            target("jpg", "JPEG"),
-            target("webp", "WebP"),
-        ],
+        targets: AVIF_TARGETS,
         compressible: true,
     },
     FormatFamily {
         extensions: &["heic", "heif"],
-        targets: &[
-            target("jpg", "JPEG"),
-            target("png", "PNG (lossless)"),
-            target("webp", "WebP"),
-            target("pdf", "PDF"),
-        ],
+        targets: HEIC_TARGETS,
         compressible: false,
     },
     FormatFamily {
         extensions: &["svg"],
-        targets: &[
-            target("png", "PNG"),
-            target("jpg", "JPEG"),
-            target("webp", "WebP"),
-        ],
+        targets: SVG_TARGETS,
         compressible: false,
     },
     FormatFamily {
         extensions: &["mp4", "mkv", "mov", "avi", "webm"],
-        targets: &[
-            target("mp4", "MP4 (H.264)"),
-            target("mkv", "MKV"),
-            target("mov", "MOV"),
-            target("avi", "AVI"),
-            target("webm", "WebM"),
-            target("gif", "GIF"),
-            target("mp3", "MP3 audio"),
-        ],
+        targets: VIDEO_TARGETS,
         compressible: true,
     },
     FormatFamily {
         extensions: &["flv", "wmv"],
-        targets: &[
-            target("mp4", "MP4 (H.264)"),
-            target("mkv", "MKV"),
-            target("mov", "MOV"),
-            target("avi", "AVI"),
-            target("gif", "GIF"),
-            target("mp3", "MP3 audio"),
-        ],
+        targets: LEGACY_VIDEO_TARGETS,
         compressible: false,
     },
     FormatFamily {
         extensions: &["mp3", "wav", "flac", "aac", "m4a"],
-        targets: &[
-            target("mp3", "MP3"),
-            target("wav", "WAV"),
-            target("flac", "FLAC"),
-            target("ogg", "OGG"),
-            target("aac", "AAC"),
-            target("m4a", "M4A"),
-        ],
+        targets: AUDIO_TARGETS,
         compressible: true,
     },
     FormatFamily {
         extensions: &["ogg", "opus"],
-        targets: &[
-            target("mp3", "MP3"),
-            target("wav", "WAV"),
-            target("flac", "FLAC"),
-            target("aac", "AAC"),
-            target("m4a", "M4A"),
-        ],
+        targets: LEGACY_AUDIO_TARGETS,
         compressible: false,
     },
     FormatFamily {
         extensions: &["gif"],
-        targets: &[target("mp4", "MP4 video"), target("apng", "Animated PNG")],
+        targets: GIF_TARGETS,
         compressible: true,
     },
     FormatFamily {
         extensions: &["txt", "md", "html", "htm", "docx", "epub"],
-        targets: &[target("pdf", "PDF")],
+        targets: DOCUMENT_TARGETS,
         compressible: false,
     },
     FormatFamily {
         extensions: &["pdf"],
-        targets: &[
-            target("docx", "DOCX"),
-            target("epub", "EPUB"),
-            target("jpg", "JPG (first page)"),
-        ],
+        targets: PDF_TARGETS,
         compressible: true,
     },
     FormatFamily {
@@ -154,9 +136,7 @@ fn normalize(ext: &str) -> &str {
 
 pub fn family_for(ext: &str) -> Option<&'static FormatFamily> {
     let normalized = normalize(ext);
-    FAMILIES
-        .iter()
-        .find(|family| family.extensions.contains(&normalized))
+    FAMILIES.iter().find(|family| family.extensions.contains(&normalized))
 }
 
 pub fn conversion_targets(ext: &str) -> Vec<ConversionTarget> {
@@ -174,9 +154,7 @@ pub fn conversion_targets(ext: &str) -> Vec<ConversionTarget> {
 }
 
 pub fn compressible(ext: &str) -> bool {
-    family_for(ext)
-        .map(|family| family.compressible)
-        .unwrap_or(false)
+    family_for(ext).map(|family| family.compressible).unwrap_or(false)
 }
 
 pub fn all_families() -> &'static [FormatFamily] {

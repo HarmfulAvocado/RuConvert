@@ -1,3 +1,5 @@
+//! Renders images as ASCII art.
+
 use anyhow::{Context, Result};
 use crossterm::terminal::size as terminal_size;
 use image::{DynamicImage, GenericImageView};
@@ -24,14 +26,9 @@ pub fn image_to_ascii(img: &DynamicImage, options: &AsciiOptions) -> AsciiOutput
     });
 
     let aspect = orig_height as f32 / orig_width as f32;
-    let target_height =
-        ((target_width as f32) * aspect * options.font_aspect_ratio).max(1.0) as u32;
+    let target_height = ((target_width as f32) * aspect * options.font_aspect_ratio).max(1.0) as u32;
 
-    let resized = img.resize_exact(
-        target_width,
-        target_height,
-        image::imageops::FilterType::Lanczos3,
-    );
+    let resized = img.resize_exact(target_width, target_height, image::imageops::FilterType::Lanczos3);
 
     let charset_chars: Vec<char> = options.charset.characters().chars().collect();
     let num_chars = charset_chars.len();
@@ -53,8 +50,7 @@ pub fn image_to_ascii(img: &DynamicImage, options: &AsciiOptions) -> AsciiOutput
                 luminance / 255.0
             };
 
-            let char_index =
-                ((normalized * (num_chars - 1) as f32).round() as usize).min(num_chars - 1);
+            let char_index = ((normalized * (num_chars - 1) as f32).round() as usize).min(num_chars - 1);
             let ch = charset_chars[char_index];
 
             if options.colored {
@@ -76,10 +72,7 @@ pub fn image_to_ascii(img: &DynamicImage, options: &AsciiOptions) -> AsciiOutput
     }
 }
 
-pub fn render_and_export<P: AsRef<Path>>(
-    image_path: P,
-    options: &AsciiOptions,
-) -> Result<AsciiOutput> {
+pub fn render_and_export<P: AsRef<Path>>(image_path: P, options: &AsciiOptions) -> Result<AsciiOutput> {
     let img = image::open(image_path.as_ref())
         .with_context(|| format!("Failed to open image at: {}", image_path.as_ref().display()))?;
 
@@ -104,12 +97,8 @@ pub fn render_and_export<P: AsRef<Path>>(
             clean_text = ascii_res.text.clone();
         }
 
-        let mut file = File::create(export_path).with_context(|| {
-            format!(
-                "Failed to create ASCII export file: {}",
-                export_path.display()
-            )
-        })?;
+        let mut file = File::create(export_path)
+            .with_context(|| format!("Failed to create ASCII export file: {}", export_path.display()))?;
         file.write_all(clean_text.as_bytes())?;
     }
 

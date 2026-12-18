@@ -1,27 +1,20 @@
+//! Image format conversion.
+
 use anyhow::{Context, Result};
 use image::{DynamicImage, ImageFormat};
 use std::path::Path;
 use std::process::Command;
 
+use crate::batch::extension;
 use crate::converter::vectorize::png_to_svg;
 use crate::types::ConversionOptions;
 
-pub fn convert_image<P: AsRef<Path>, Q: AsRef<Path>>(
-    input: P,
-    output: Q,
-    options: &ConversionOptions,
-) -> Result<()> {
+pub fn convert_image<P: AsRef<Path>, Q: AsRef<Path>>(input: P, output: Q, options: &ConversionOptions) -> Result<()> {
     let in_path = input.as_ref();
     let out_path = output.as_ref();
 
-    let in_ext = in_path
-        .extension()
-        .map(|s| s.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    let out_ext = out_path
-        .extension()
-        .map(|s| s.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
+    let in_ext = extension(in_path);
+    let out_ext = extension(out_path);
 
     if out_ext == "svg" {
         return png_to_svg(in_path, out_path);
@@ -55,14 +48,8 @@ fn save_image_with_options(
         "jpg" | "jpeg" => {
             let rgb = img.to_rgb8();
             let mut file = std::fs::File::create(out_path)?;
-            let mut encoder =
-                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, options.quality);
-            encoder.encode(
-                rgb.as_raw(),
-                rgb.width(),
-                rgb.height(),
-                image::ExtendedColorType::Rgb8,
-            )?;
+            let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, options.quality);
+            encoder.encode(rgb.as_raw(), rgb.width(), rgb.height(), image::ExtendedColorType::Rgb8)?;
             Ok(())
         }
         "png" => img
@@ -90,10 +77,7 @@ fn convert_with_ffmpeg(in_path: &Path, out_path: &Path, options: &ConversionOpti
     let mut cmd = Command::new("ffmpeg");
     cmd.arg("-y").arg("-i").arg(in_path);
 
-    let out_ext = out_path
-        .extension()
-        .map(|s| s.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
+    let out_ext = extension(out_path);
 
     if out_ext == "jpg" || out_ext == "jpeg" {
         let qscale = ((100 - options.quality as u32) * 31 / 100).clamp(2, 31);
