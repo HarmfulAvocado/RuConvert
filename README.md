@@ -30,12 +30,12 @@ High-performance, CLI-based, offline file converter, compressor, and ASCII rende
 
 ### Pre-built Binaries
 
-Check the [releases page](https://github.com/ruconvert/ruconvert/releases) for more info.
+Check the [releases page](https://github.com/HarmfulAvocado/ruconvert/releases) for more info.
 
 ### Build from Source
 
 ```bash
-git clone https://github.com/ruconvert/ruconvert.git
+git clone https://github.com/HarmfulAvocado/ruconvert.git
 cd ruconvert
 cargo build --release
 ./target/release/ruconvert install
